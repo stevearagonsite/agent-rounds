@@ -13,9 +13,11 @@ Commands
                                       previous head, so only the new diff is
                                       reviewed. Exit 3 when the round cap is hit.
   replan --note TEXT                  record a rethink; the round cap restarts
-  caps --in FINDINGS.json             panel threshold, diff scope, suppress list,
+  caps --in FINDINGS.json [--panel parallel|sequential]
+                                      panel threshold, diff scope, suppress list,
                                       dedupe and per-severity caps on the
-                                      current round's findings
+                                      current round's findings; --panel records
+                                      how the three votes were taken
   respond --id ID --kind KIND --note TEXT [--sha SHA]
                                       KIND: fixed | wontfix | false-positive | deferred
   suppress (--id ID | --fingerprint FP) --reason TEXT
@@ -47,6 +49,7 @@ SEVERITIES = ("red", "yellow", "purple")
 EMOJI = {"red": "🔴", "yellow": "🟡", "purple": "🟣"}
 RESPONSE_KINDS = ("fixed", "wontfix", "false-positive", "deferred")
 GATE_RESULTS = ("pass", "fail", "skipped")
+PANEL_MODES = ("parallel", "sequential")
 EXIT_OK, EXIT_MISSING_GATE, EXIT_NOT_CONVERGED, EXIT_ROUND_CAP, EXIT_USAGE = 0, 1, 2, 3, 64
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -259,8 +262,12 @@ class Ledger:
             return True
         return any(a <= int(line) <= b for a, b in ranges)
 
-    def apply_caps(self, findings):
+    def apply_caps(self, findings, panel=None):
         rnd = self.current()
+        if panel is not None:
+            if panel not in PANEL_MODES:
+                raise TallyError("panel must be one of %s" % ", ".join(PANEL_MODES))
+            rnd["panel"] = panel
         panel = self.cfg.get("panel", {})
         min_votes = int(panel.get("min_votes", 2))
         suppressed = {s["fingerprint"] for s in self.data["suppress"]}
@@ -431,6 +438,9 @@ def render_markdown(led, s):
                                   resp.get("note", ""))
             out.append("| %s | %s | %s:%s | %s | %s |" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "",
                                                        f["title"], rtext))
+    serial = [str(r["n"]) for r in led.rounds if r.get("panel") == "sequential"]
+    if serial:
+        out += ["", "The panel ran sequentially (one agent voting three times) in round(s) %s." % ", ".join(serial)]
     over = [f for r in led.rounds for f in r["findings"] if f["status"] == "over-cap"]
     if over:
         out += ["", "And %d more over the cap (recorded, not answered):" % len(over)]
@@ -456,6 +466,7 @@ def build_parser():
     p.add_argument("--note", required=True)
     p = sub.add_parser("caps")
     p.add_argument("--in", dest="infile", required=True)
+    p.add_argument("--panel", choices=PANEL_MODES, help="how the votes were taken (sequential = one agent, three passes)")
     p = sub.add_parser("respond")
     p.add_argument("--id", required=True)
     p.add_argument("--kind", required=True)
@@ -511,7 +522,7 @@ def main(argv=None):
                 findings = json.load(fh)
             if isinstance(findings, dict):
                 findings = findings.get("findings", [])
-            added = led.apply_caps(findings)
+            added = led.apply_caps(findings, args.panel)
             led.save()
             for f in added:
                 print("%s %s %-17s %s:%s %s" % (f["id"], EMOJI[f["sev"]], f["status"], f["file"],

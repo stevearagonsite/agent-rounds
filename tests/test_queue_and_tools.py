@@ -142,8 +142,8 @@ class PreflightTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.repo, "openspec", "schemas", "spec-plan", "schema.yaml")))
         self.assertTrue(any("lacks attach" in w for w in res["warnings"]))
         self.assertTrue(any(".pr-review/" in w for w in res["warnings"]))
-        expected_fail = set() if shutil.which("gh") else {"code-host"}
-        self.assertEqual({c["id"] for c in res["checks"] if not c["ok"]}, expected_fail)
+        # the test repo has no `origin`, so pull requests cannot be opened
+        self.assertEqual({c["id"] for c in res["checks"] if not c["ok"]}, {"code-host"})
 
     def test_missing_sibling_skill(self):
         shutil.rmtree(os.path.join(self.skills, "pr-review"))

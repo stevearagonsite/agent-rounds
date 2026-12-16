@@ -16,6 +16,7 @@ starts. Checks, in order:
   validate       `openspec validate --all --strict` passes
 
 Usage: spec_check.py [--root DIR] [--min-cli 2.1.0] [--expect-schema NAME] [--openspec-bin openspec] [--json]
+--root defaults to the git top level of the current directory.
 The binary can also come from $OPENSPEC_BIN.
 """
 
@@ -164,13 +165,18 @@ def check(root, min_cli=DEFAULT_MIN_CLI, openspec_bin="openspec", expect_schema=
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--root", default=".")
+    ap.add_argument("--root", help="repo root (default: git top level of the current directory)")
     ap.add_argument("--min-cli", default=DEFAULT_MIN_CLI)
     ap.add_argument("--openspec-bin", default=os.environ.get("OPENSPEC_BIN", "openspec"))
     ap.add_argument("--expect-schema", help="fail unless config.yaml names this schema")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    rep = check(os.path.abspath(args.root), args.min_cli, args.openspec_bin, args.expect_schema)
+    if args.root:
+        root = args.root
+    else:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        root = top.stdout.strip() if top.returncode == 0 else "."
+    rep = check(os.path.abspath(root), args.min_cli, args.openspec_bin, args.expect_schema)
     if args.json:
         print(json.dumps({"ok": rep.ok, "checks": rep.checks}, indent=2))
     else:

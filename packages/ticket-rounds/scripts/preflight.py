@@ -9,10 +9,13 @@ Blocking checks (any failure exits 1 and the queue does not start):
   spec-check   spec-plan's spec_check.py passes with spec.min_cli_version
   pr-review    the sibling pr-review skill is installed
   disk         free disk >= queue.min_free_disk_pct
-  code-host    the gh CLI is available
+  code-host    the gh CLI is available, `origin` is a remote on a host gh is
+               logged in to (pull requests are opened with gh)
 Warnings (reported, not blocking):
   tracker operations the adapter lacks (they become manual steps in the report)
-  .gitignore entries for .ticket-rounds/ and .pr-review/
+  .gitignore: local state ignored, the repo layer (.ticket-rounds/config.json,
+  extensions) still committable
+  openspec/ files not committed (worktrees start from the base branch)
 
 Usage: preflight.py [--repo DIR] [--user-config PATH] [--skills-dir DIR] [--json]
 """
@@ -20,6 +23,7 @@ Usage: preflight.py [--repo DIR] [--user-config PATH] [--skills-dir DIR] [--json
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +42,52 @@ SKILL_DIR = os.path.dirname(HERE)
 def _run(cmd, cwd):
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def _remote_host(url):
+    """Host of a git remote URL, or None for a local path."""
+    url = (url or "").strip()
+    m = re.match(r"^[a-z][a-z0-9+.-]*://(?:[^@/]+@)?([^/:]+)", url, re.I)
+    if m:
+        return None if url.lower().startswith("file://") else m.group(1)
+    m = re.match(r"^(?:[^@/\\]+@)?([^/:\\]+):(?!\\)", url)
+    if m and len(m.group(1)) > 1:  # not a Windows drive letter
+        return m.group(1)
+    return None
+
+
+def code_host(repo):
+    if not shutil.which("gh"):
+        return False, "gh CLI missing; pull requests are opened with gh"
+    code, url = _run(["git", "remote", "get-url", "origin"], repo)
+    if code != 0:
+        return False, "no `origin` remote; pull requests need one"
+    host = _remote_host(url)
+    if host is None:
+        return False, "origin is a local path; gh cannot open pull requests there; the queue needs a remote on a host gh serves"
+    try:
+        proc = subprocess.run(["gh", "auth", "status", "--hostname", host], cwd=repo, capture_output=True,
+                              text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, "gh auth status failed: %s" % exc
+    if proc.returncode != 0:
+        return False, "gh is not logged in to %s (`gh auth login --hostname %s`)" % (host, host)
+    return True, "gh logged in to %s" % host
+
+
+def ignore_warnings(repo, ext_rel):
+    def ignored(path):
+        proc = subprocess.run(["git", "check-ignore", "-q", "--no-index", path], cwd=repo, capture_output=True)
+        return proc.returncode  # 0 ignored, 1 not ignored, 128 not a repo
+    out = []
+    for path in (".ticket-rounds/journal.sqlite", ".pr-review/ledger.json"):
+        if ignored(path) == 1:
+            out.append("add '%s/' to .gitignore (local state)" % path.split("/")[0])
+    for path in (".ticket-rounds/config.json", ext_rel.rstrip("/") + "/risk-tiers.json"):
+        if ignored(path) == 0:
+            out.append("%s is git-ignored, so the repo layer cannot be committed; ignore only the state: "
+                       "`.ticket-rounds/*`, `!.ticket-rounds/config.json`, `!.ticket-rounds/extensions/`" % path)
+    return out
 
 
 def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
@@ -80,7 +130,7 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
             code, out = _run([sys.executable, os.path.join(spec_plan, "install_schema.py"), "--root", repo,
                               "--specs-lang", langs.get("specs", "en"),
                               "--tracker-lang", langs.get("tracker", "es")], repo)
-            if out:
+            if out and "already installed" not in out:
                 warnings.append("install_schema: " + out.replace("\n", " | "))
         cmd = [sys.executable, os.path.join(spec_plan, "spec_check.py"), "--root", repo,
                "--min-cli", cfg["spec"]["min_cli_version"], "--expect-schema", cfg["spec"]["schema"], "--json"]
@@ -104,13 +154,14 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
     pct = queue_state.free_disk_pct(repo)
     need = float(cfg["queue"]["min_free_disk_pct"])
     add("disk", pct is not None and pct >= need, "%s%% free, minimum %s%%" % (pct, need))
-    add("code-host", shutil.which("gh") is not None, "gh CLI %s" % ("found" if shutil.which("gh") else "missing"))
+    add("code-host", *code_host(repo))
 
-    ignore = os.path.join(repo, ".gitignore")
-    text = open(ignore, encoding="utf-8").read() if os.path.isfile(ignore) else ""
-    for entry in (".ticket-rounds/", ".pr-review/"):
-        if entry not in text.split():
-            warnings.append("add '%s' to .gitignore (local state)" % entry)
+    warnings += ignore_warnings(repo, cfg["extensions_dir"])
+    code, pending = _run(["git", "status", "--porcelain", "--", "openspec"], repo)
+    if code == 0 and pending:
+        warnings.append("openspec/ has files that are not committed: get them onto %s (a small pull request) "
+                        "before dispatching, worktrees start from origin/%s"
+                        % (cfg["repo"]["base_branch"], cfg["repo"]["base_branch"]))
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "warnings": warnings}
 
 

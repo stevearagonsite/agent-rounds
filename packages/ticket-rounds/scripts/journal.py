@@ -46,13 +46,14 @@ FIELDS = ("title", "state", "tier", "lane", "slot", "branch", "worktree", "pr_nu
 INT_FIELDS = ("slot", "pr_number", "phase", "last_phase", "stack")
 
 NEXT_STEP = {
-    "queued": "run preflight for the ticket, decide tier and whether it needs an OpenSpec change",
-    "spec": "finish the OpenSpec change (specs + tracker pointer) and validate --strict",
-    "implementing": "continue the implementation in its worktree, then start pr-review",
-    "reviewing": "continue pr-review rounds until tally summary exits 0, then stamp the head SHA",
-    "ready": "wait for approval per tier; check the pull request state",
-    "merged": "close the ticket in the tracker; archive the OpenSpec change if this was the last phase",
-    "blocked": "show the blocker to the developer",
+    "queued": "triage it (workflow.md step 2), then dispatch it to a worktree (step 3)",
+    "spec": "in its worktree, finish the OpenSpec change and validate --strict (workflow.md step 4)",
+    "implementing": "continue in its worktree (workflow.md step 5), then review (step 6)",
+    "reviewing": "continue pr-review rounds until `tally.py summary --head HEAD` exits 0 (workflow.md step 6), "
+                 "then stamp (step 7)",
+    "ready": "check the pull request and wait for approval per tier (workflow.md step 9)",
+    "merged": "close the ticket; archive the OpenSpec change if this was the last phase (workflow.md step 10)",
+    "blocked": "show the blocker to the developer (workflow.md step 5)",
 }
 
 SCHEMA = """
@@ -233,6 +234,7 @@ class Journal:
             if apply:
                 self.set(key, **updates)
                 item["applied"].append(updates)
+                item["state"] = updates.get("state", item["state"])
             else:
                 item["drift"].append("would set %s" % json.dumps(updates, sort_keys=True))
 

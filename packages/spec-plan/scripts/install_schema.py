@@ -8,6 +8,8 @@
   mismatch is reported so a human decides.
 
 Usage: install_schema.py [--root DIR] [--specs-lang en] [--tracker-lang es] [--dry-run] [--json]
+--root defaults to the git top level of the current directory. A skill
+folder is refused as root: the schema belongs in the consumer repo.
 Exit 0 when the repo ends up with the schema and a config, 1 otherwise.
 """
 
@@ -16,6 +18,7 @@ import filecmp
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
@@ -53,8 +56,26 @@ def _dirs_differ(a, b):
     return any(_dirs_differ(os.path.join(a, d), os.path.join(b, d)) for d in cmp.common_dirs)
 
 
+def repo_root(cwd=None):
+    out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd or os.getcwd(), capture_output=True,
+                         text=True)
+    return out.stdout.strip() if out.returncode == 0 else os.path.abspath(cwd or os.getcwd())
+
+
+def is_skill_folder(path):
+    """An installed skill (SKILL.md next to apm.yml or scripts/) is never the consumer repo."""
+    path = os.path.realpath(path)
+    if os.path.isfile(os.path.join(path, "SKILL.md")) and (
+            os.path.isfile(os.path.join(path, "apm.yml")) or os.path.isdir(os.path.join(path, "scripts"))):
+        return True
+    return path == os.path.realpath(os.path.join(PKG_SCHEMA, os.pardir, os.pardir, os.pardir))
+
+
 def install(root, specs_lang="en", tracker_lang="es", dry_run=False):
     actions, problems = [], []
+    if is_skill_folder(root):
+        return {"ok": False, "root": root, "dry_run": dry_run, "actions": [],
+                "problems": ["%s is a skill folder; run from the repo (or pass --root <repo>)" % root]}
     dest = os.path.join(root, "openspec", "schemas", SCHEMA_NAME)
     if not os.path.isdir(dest):
         actions.append("copy schema to openspec/schemas/%s/" % SCHEMA_NAME)
@@ -86,18 +107,18 @@ def install(root, specs_lang="en", tracker_lang="es", dry_run=False):
         if not str(current.get("context") or "").strip():
             problems.append("openspec/config.yaml has no `context:`; add the language lines:\n"
                             + config_text(specs_lang, tracker_lang).split("context: |\n", 1)[1])
-    return {"ok": not problems, "dry_run": dry_run, "actions": actions, "problems": problems}
+    return {"ok": not problems, "root": root, "dry_run": dry_run, "actions": actions, "problems": problems}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--root", default=".")
+    ap.add_argument("--root", help="repo root (default: git top level of the current directory)")
     ap.add_argument("--specs-lang", default="en")
     ap.add_argument("--tracker-lang", default="es")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    res = install(os.path.abspath(args.root), args.specs_lang, args.tracker_lang, args.dry_run)
+    res = install(os.path.abspath(args.root or repo_root()), args.specs_lang, args.tracker_lang, args.dry_run)
     if args.json:
         print(json.dumps(res, indent=2))
     else:
