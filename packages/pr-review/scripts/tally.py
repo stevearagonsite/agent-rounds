@@ -18,6 +18,8 @@ Commands
                                       dedupe and per-severity caps on the
                                       current round's findings; --panel records
                                       how the three votes were taken
+  raised [--json]                     findings already raised (kept by the panel), for the
+                                      hunters of the next round: reuse their titles
   respond --id ID --kind KIND --note TEXT [--sha SHA]
                                       KIND: fixed | wontfix | false-positive | deferred
   suppress (--id ID | --fingerprint FP) --reason TEXT
@@ -180,6 +182,38 @@ def _is_ancestor(a, b, cwd=None):
     return proc.returncode == 0
 
 
+def _as_int(value):
+    if isinstance(value, bool):
+        raise ValueError(value)
+    return int(value)
+
+
+def validate_candidates(findings):
+    """Every problem in the hunters' output, by index; an empty list when all candidates are usable."""
+    problems = []
+    for i, f in enumerate(findings):
+        if not isinstance(f, dict):
+            problems.append("[%d] is not an object" % i)
+            continue
+        if f.get("sev") not in SEVERITIES:
+            problems.append("[%d] sev must be red, yellow or purple, got %r" % (i, f.get("sev")))
+        for key in ("file", "title"):
+            if not isinstance(f.get(key), str) or not f[key].strip():
+                problems.append("[%d] %s is required" % (i, key))
+        try:
+            if _as_int(f.get("votes", 0)) < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            problems.append("[%d] votes must be a whole number, got %r" % (i, f.get("votes")))
+        if f.get("line") is not None:
+            try:
+                if _as_int(f["line"]) < 1:
+                    raise ValueError
+            except (TypeError, ValueError):
+                problems.append("[%d] line must be one line number, got %r" % (i, f.get("line")))
+    return problems
+
+
 class Ledger:
     def __init__(self, path, config_path=None):
         self.path = path
@@ -286,7 +320,8 @@ class Ledger:
                 raise TallyError("finding without a valid sev (red|yellow|purple): %s" % raw.get("title"))
             f = {k: raw.get(k) for k in ("sev", "hunter", "file", "line", "title", "why", "suggestion")}
             f["file"] = norm_path(f["file"])
-            f["votes"] = int(raw.get("votes", 0))
+            f["line"] = _as_int(f["line"]) if f.get("line") is not None else None
+            f["votes"] = _as_int(raw.get("votes", 0))
             f["fingerprint"] = raw.get("fingerprint") or fingerprint(f)
             if f["fingerprint"] in seen:
                 continue
@@ -315,6 +350,12 @@ class Ledger:
             rnd["findings"].append(f)
             added.append(f)
         return added
+
+    def raised(self):
+        """Findings the panel kept (open), with their answer: what hunters must not raise under a new title."""
+        return [{"id": f["id"], "sev": f["sev"], "file": f["file"], "line": f.get("line"), "title": f["title"],
+                 "status": f["status"], "response": (f.get("response") or {}).get("kind")}
+                for r in self.rounds for f in r["findings"] if f["status"] == "open"]
 
     def find(self, fid):
         for r in self.rounds:
@@ -468,6 +509,8 @@ def build_parser():
     p = sub.add_parser("caps")
     p.add_argument("--in", dest="infile", required=True)
     p.add_argument("--panel", choices=PANEL_MODES, help="how the votes were taken (sequential = one agent, three passes)")
+    p = sub.add_parser("raised")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("respond")
     p.add_argument("--id", required=True)
     p.add_argument("--kind", required=True)
@@ -522,12 +565,30 @@ def main(argv=None):
             with open(args.infile, encoding="utf-8") as fh:
                 findings = json.load(fh)
             if isinstance(findings, dict):
-                findings = findings.get("findings", [])
+                if not isinstance(findings.get("findings"), list):
+                    raise TallyError("expected a JSON array of candidates or an object with a `findings` array; "
+                                     "got an object with %s" % (", ".join(sorted(findings)) or "no keys"))
+                findings = findings["findings"]
+            if not isinstance(findings, list):
+                raise TallyError("expected a JSON array of candidates")
+            problems = validate_candidates(findings)
+            if problems:
+                raise TallyError("nothing recorded; fix these candidates and run caps again:\n  "
+                                 + "\n  ".join(problems))
             added = led.apply_caps(findings, args.panel)
             led.save()
             for f in added:
                 print("%s %s %-17s %s:%s %s" % (f["id"], EMOJI[f["sev"]], f["status"], f["file"],
                                                 f.get("line") or "", f["title"]))
+            return EXIT_OK
+        if args.cmd == "raised":
+            items = led.raised()
+            if args.json:
+                print(json.dumps(items, indent=2, ensure_ascii=False))
+            else:
+                for f in items:
+                    print("%s %s %s:%s %s [%s]" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "",
+                                                   f["title"], f["response"] or "unanswered"))
             return EXIT_OK
         if args.cmd == "respond":
             led.respond(args.id, args.kind, args.note, args.sha)
@@ -554,6 +615,11 @@ def main(argv=None):
                 for key in ("missing_gates", "failed_gates", "unanswered", "red_wontfix"):
                     if s[key]:
                         print("  %s: %s" % (key, ", ".join(s[key])))
+                for failed in s["failed_gates"]:
+                    rnd, rest = failed[1:].split(":", 1)
+                    name = rest.split("=", 1)[0]
+                    print("    once %s's findings of round %s are answered, record it again: "
+                          "`tally.py gate --round %s --name %s --result pass --note ...`" % (name, rnd, rnd, name))
                 if s["head_unreviewed"]:
                     print("  head_unreviewed: %s (start another round)" % s["head_unreviewed"][:12])
             return s["exit"]
