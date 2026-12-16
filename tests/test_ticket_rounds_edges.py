@@ -129,6 +129,19 @@ class StampDirtyTest(unittest.TestCase):
         self.assertTrue(any("not committed" in r for r in data["reasons"]), data["reasons"])
 
 
+class StampStateDirTest(unittest.TestCase):
+    def test_queue_state_dirs_do_not_count_as_dirty(self):
+        # the journal and stamps live in <main checkout>/.ticket-rounds/ even when .gitignore lacks it
+        repo = helpers.git_repo(self)
+        sha = helpers.commit(repo, {"app.py": "x = 1\n"})
+        for d in (".ticket-rounds", ".pr-review"):
+            os.makedirs(os.path.join(repo, d))
+            with open(os.path.join(repo, d, "state.json"), "w") as fh:
+                fh.write("{}")
+        data = qs.stamp(repo, "HEAD", {"head": sha, "converged": True}, [("tests", "true")])
+        self.assertTrue(data["ok"], data["reasons"])
+
+
 class RiskTierTest(unittest.TestCase):
     def setUp(self):
         self.repo = helpers.git_repo(self)
@@ -143,6 +156,11 @@ class RiskTierTest(unittest.TestCase):
     def test_uses_configured_extensions_dir_from_any_cwd(self):
         self.assertEqual(self.run_main(self.repo, "--paths", "vendor/lib.py"), 3)
         self.assertEqual(self.run_main(os.path.join(self.repo, "src"), "--paths", "vendor/lib.py"), 3)
+
+    def test_diff_base_is_never_an_option(self):
+        out = os.path.join(self.repo, "written-by-git")
+        self.assertEqual(self.run_main(self.repo, "--diff=--output=" + out), 1)
+        self.assertFalse(os.path.exists(out))
 
     def test_checks_the_real_diff(self):
         helpers.commit(self.repo, {"vendor/lib.py": "patched\n"})
@@ -227,6 +245,9 @@ class ShellSafetyTest(unittest.TestCase):
         self.assertEqual(name, "feature/ABC-12-fix-rm-rf-id-nandu")
         with self.assertRaises(settings.SettingsError):
             settings.branch_name(cfg, "abc-12; rm -rf ~", "feature", "x")
+        cfg["tracker"]["branch_pattern"] = "feat/{key}-{type}"
+        with self.assertRaises(settings.SettingsError):
+            settings.branch_name(cfg, "ABC-12", "feature", "x")
 
 
 if __name__ == "__main__":

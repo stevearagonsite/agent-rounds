@@ -71,10 +71,10 @@ def stamp(repo, rev, review_summary, runs):
         reasons.append("review summary is for %s, not %s" % (review_summary["head"][:12], sha[:12]))
     if not review_summary.get("converged"):
         reasons.append("review did not converge")
-    if git(["status", "--porcelain"], repo):
+    if git(["status", "--porcelain", "--", ".", ":(exclude).ticket-rounds", ":(exclude).pr-review"], repo):
         # the runs below would test files the pushed commit does not have
         reasons.append("working tree has changes that are not committed (tracked or untracked); keep "
-                       "review files under the git-ignored .ticket-rounds/ or .pr-review/")
+                       "review files under .ticket-rounds/ or .pr-review/")
     results = [run_check(name, cmd, repo) for name, cmd in runs]
     reasons += ["%s exited %d" % (r["name"], r["exit"]) for r in results if r["exit"] != 0]
     data = {

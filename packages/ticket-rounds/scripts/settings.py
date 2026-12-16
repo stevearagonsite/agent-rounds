@@ -237,7 +237,10 @@ def branch_name(cfg, key, lane, title):
         raise SettingsError("key '%s' does not match tracker.key_pattern" % key)
     safe_key = re.sub(r"[^A-Za-z0-9._-]+", "-", key).strip("-")
     safe_lane = re.sub(r"[^a-z0-9-]+", "-", (lane or "").lower()).strip("-")
-    name = tracker["branch_pattern"].format(key=safe_key, lane=safe_lane, slug=slug(title))
+    try:
+        name = tracker["branch_pattern"].format(key=safe_key, lane=safe_lane, slug=slug(title))
+    except (KeyError, IndexError, ValueError) as exc:
+        raise SettingsError("tracker.branch_pattern: only {key}, {lane} and {slug} are known (%s)" % exc)
     name = re.sub(r"/{2,}", "/", re.sub(r"-{2,}", "-", name)).strip("/-")
     proc = subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, text=True)
     if proc.returncode != 0:

@@ -90,6 +90,8 @@ def default_extensions_dir(repo):
 
 
 def changed_paths(base, repo):
+    if not base or base.startswith("-"):
+        raise ValueError("--diff needs a commit, got '%s'" % base)
     out = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", "%s...HEAD" % base], cwd=repo,
                          capture_output=True)
     if out.returncode != 0:
