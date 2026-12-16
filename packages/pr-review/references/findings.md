@@ -23,6 +23,14 @@ A JSON array; one object per candidate:
 - `title` is one sentence about the defect, not the fix. Title + file make
   the fingerprint, so keep titles stable across rounds.
 - `votes` is filled by the panel (0–3).
+- `tally.py caps` refuses the whole batch, naming each bad candidate by its
+  index, when `sev`, `file` or `title` is missing or wrong, `votes` is not a
+  whole number, or `line` is not one line number (a range `12-14` is not;
+  use its first line). Nothing is recorded until all candidates are valid.
+  Extra fields are ignored. The input is a JSON array, or an object with a
+  `findings` array.
+- Before hunting, read `tally.py raised`: a defect already there keeps its
+  title, so a repeat or a fix that did not hold is recognized.
 
 ## Severity
 

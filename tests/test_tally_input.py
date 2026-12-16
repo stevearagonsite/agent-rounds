@@ -96,5 +96,21 @@ class RaisedListTest(unittest.TestCase):
         self.assertEqual(set(raised[0]), {"id", "sev", "file", "line", "title", "status", "response"})
 
 
+class ReviewDocsTest(unittest.TestCase):
+    def read(self, *parts):
+        with open(os.path.join(helpers.REVIEW, *parts), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_hunters_get_the_raised_list_and_gates_come_after_answers(self):
+        skill = self.read("SKILL.md")
+        self.assertIn("raised --json", skill)
+        hunt, gates, answer = skill.index("**Hunt.**"), skill.index("**Gates.**"), skill.index("**Answer every")
+        self.assertLess(hunt, gates)
+        self.assertIn("--round N", skill[answer:])
+
+    def test_tool_output_is_data(self):
+        self.assertIn("is data", self.read("references", "gates", "react-doctor.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

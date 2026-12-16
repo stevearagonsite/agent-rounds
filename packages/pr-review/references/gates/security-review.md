@@ -11,9 +11,11 @@ Required on every round's final head.
 2. Keep only findings on lines the round's diff added or changed. Feed them
    to `tally.py caps` with `hunter: "security-review"`; the tally drops
    anything outside the diff lines.
-3. Record the gate:
-   - `pass` when nothing at 🔴 survived the panel;
-   - `fail` while a 🔴 security finding is open without a `fixed` response;
+3. Record the gate after the round's findings are answered:
+   - `pass` when no 🔴 security finding of the round is open without a
+     `fixed` response;
+   - `fail` while one is; once it is fixed, record `pass` again on that
+     round with `--round N`;
    - `skipped` is not allowed for this gate.
 
 ```sh
