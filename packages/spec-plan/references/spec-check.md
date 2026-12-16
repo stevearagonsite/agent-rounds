@@ -17,13 +17,22 @@ machine-readable report) and exit code 1 on any failure.
 | `schema_valid` | `openspec schema validate <name>` exits 0 (templates exist, the structure is what the CLI expects) |
 | `validate` | `openspec validate --all --strict --no-interactive` exits 0 |
 
+Warnings (not blocking): capability folders that are not kebab-case ASCII
+(`session timeout`, `sesión-expira`) — they work, but invite near-duplicate
+capabilities.
+
+`--exec ARGS` runs the checked CLI with ARGS (exit 127 when it is missing or
+too old); `--archive-check CHANGE` runs `archive CHANGE --yes` on a temporary
+copy of `openspec/` and reports what OpenSpec says.
+
 The schema does not have to be `spec-plan`: any project schema that meets
 these checks works. The binary can be overridden with `--openspec-bin` or
 `$OPENSPEC_BIN`.
 
 ## When it fails
 
-- `cli`: install or upgrade the OpenSpec CLI.
+- `cli`: install or upgrade the OpenSpec CLI (the message says how; with
+  npx and no global install, set `OPENSPEC_BIN="npx -y @fission-ai/openspec@latest"`).
 - `config` / `schema_ref` / `context`: run `python3 <skills>/spec-plan/scripts/install_schema.py` from the repo; it
   creates what is missing and prints what it will not overwrite.
 - `schema_valid`: the CLI's own message names the problem (often a missing

@@ -8,9 +8,13 @@ script runs itself. A pull request opens only when `verify` passes for the
 commit being pushed.
 
 Commands
-  stamp  [--sha REV] --review-summary FILE [--run NAME=CMD ...]
+  stamp  [--sha REV] --review-summary FILE [--key KEY] [--run NAME=CMD ...]
          FILE is `tally.py summary --json` output. Each --run executes CMD
-         with sh in the repo and records its exit code.
+         with sh in the repo and records its exit code. With --key, the
+         ticket's tier is the higher of the journal's and the one risk_tier
+         gives the real diff (merge-base with the base branch..REV); when
+         settings say that tier needs an OpenSpec change, the review must
+         name one and the commit must contain it.
   verify [--sha REV] [--require NAME ...] [--allow-same-tree] [--allow-dirty]
          exit 0 when a passing stamp exists for REV (default HEAD), the
          review converged on exactly that commit, the required runs passed
@@ -61,7 +65,57 @@ def run_check(name, cmd, cwd):
             "tail": tail}
 
 
-def stamp(repo, rev, review_summary, runs):
+def risk_check(repo, sha, key, review_summary, db=None):
+    """(risk dict, reasons): tier from the journal and the real diff, and the OpenSpec change it needs."""
+    import journal as journal_mod
+    import risk_tier
+    import settings as settings_mod
+    cfg = settings_mod.load(repo)
+    j = journal_mod.Journal(db or journal_mod.default_path(repo))
+    try:
+        ticket = j.get(key)
+    finally:
+        j.close()
+    if not ticket:
+        return None, ["%s is not in the journal" % key]
+    base = cfg["repo"]["base_branch"]
+    merge_base = None
+    for ref in ("origin/" + base, base):
+        out = subprocess.run(["git", "merge-base", ref, sha], cwd=repo, capture_output=True, text=True)
+        if out.returncode == 0:
+            merge_base = out.stdout.strip()
+            break
+    if merge_base is None:
+        return None, ["cannot find the merge-base with %s" % base]
+    ext = os.path.join(repo, cfg["extensions_dir"])
+    try:
+        paths = risk_tier.changed_paths(merge_base, repo, sha)
+        cls = risk_tier.classify(risk_tier._load(os.path.join(ext, "risk-tiers.json"), {}),
+                                 risk_tier._load(os.path.join(ext, "blocked.json"), {}), [], paths)
+    except ValueError as exc:
+        return None, ["risk check failed: %s" % exc]
+    tiers = [t for t in (ticket.get("tier"), cls["tier"]) if t in risk_tier.ORDER]
+    tier = max(tiers, key=risk_tier.ORDER.get) if tiers else "medium"
+    lane = ticket.get("lane") or cls["lane"] or ""
+    needs = settings_mod.requires_change(cfg, tier, lane)
+    change = review_summary.get("change") or ticket.get("change")
+    reasons = []
+    if cls["blocked"]:
+        reasons.append("the diff touches blocked paths: %s" % ", ".join(cls["blocked"]))
+    if needs and not change:
+        reasons.append("tier %s needs an OpenSpec change and the review named none (pr-review `rounds start "
+                       "--change <name>`)" % tier)
+    elif needs:
+        present = subprocess.run(["git", "cat-file", "-e", "%s:openspec/changes/%s" % (sha, change)], cwd=repo,
+                                 capture_output=True).returncode == 0
+        if not present:
+            reasons.append("OpenSpec change %s is not in commit %s" % (change, sha[:12]))
+    risk = {"key": key, "tier": tier, "journal_tier": ticket.get("tier"), "diff_tier": cls["tier"],
+            "lane": lane, "change_required": needs, "change": change, "paths": len(paths)}
+    return risk, reasons
+
+
+def stamp(repo, rev, review_summary, runs, key=None, db=None):
     sha = git(["rev-parse", rev + "^{commit}"], repo)
     tree = git(["rev-parse", sha + "^{tree}"], repo)
     reasons = []
@@ -78,13 +132,19 @@ def stamp(repo, rev, review_summary, runs):
         # the runs below would test files the pushed commit does not have
         reasons.append("working tree has changes that are not committed (tracked or untracked); keep "
                        "review files under .ticket-rounds/ or .pr-review/")
+    risk = None
+    if key:
+        risk, risk_reasons = risk_check(repo, sha, key, review_summary, db)
+        reasons += risk_reasons
     results = [run_check(name, cmd, repo) for name, cmd in runs]
     reasons += ["%s exited %d" % (r["name"], r["exit"]) for r in results if r["exit"] != 0]
     data = {
         "sha": sha,
         "tree": tree,
         "at": _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat(),
-        "review": {k: review_summary.get(k) for k in ("range", "head", "rounds", "converged", "gates", "counts")},
+        "review": {k: review_summary.get(k) for k in ("range", "head", "rounds", "converged", "gates", "counts",
+                                                      "change")},
+        "risk": risk,
         "runs": results,
         "ok": not reasons,
         "reasons": reasons,
@@ -141,6 +201,7 @@ def main(argv=None):
     p = sub.add_parser("stamp")
     p.add_argument("--sha", default="HEAD")
     p.add_argument("--review-summary", required=True)
+    p.add_argument("--key", help="ticket key: check its tier against the real diff and the OpenSpec change it needs")
     p.add_argument("--run", action="append", default=[], metavar="NAME=CMD")
     p = sub.add_parser("verify")
     p.add_argument("--sha", default="HEAD")
@@ -158,7 +219,7 @@ def main(argv=None):
                 if "=" not in item:
                     raise StampError("--run expects NAME=CMD, got '%s'" % item)
                 runs.append(tuple(item.split("=", 1)))
-            data = stamp(repo, args.sha, _load(args.review_summary), runs)
+            data = stamp(repo, args.sha, _load(args.review_summary), runs, key=args.key)
             print("stamp %s: %s" % (data["sha"][:12], "ok" if data["ok"] else "NOT ok — " + "; ".join(data["reasons"])))
             return 0 if data["ok"] else 1
         if args.cmd == "verify":

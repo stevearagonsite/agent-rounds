@@ -401,6 +401,7 @@ class Ledger:
         return {
             "rounds": len(self.rounds),
             "range": "%s..%s" % (self.rounds[0]["base"], last["head"]),
+            "change": last.get("change"),
             "head": last["head"],
             "rounds_since_replan": self.rounds_since_replan(),
             "round_cap": self.cfg.get("round_cap"),

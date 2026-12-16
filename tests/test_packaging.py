@@ -53,7 +53,7 @@ class ManifestTest(unittest.TestCase):
             self.assertTrue(20 < len(meta["description"]) <= 1024, pkg)
 
     def test_scripts_are_stdlib_or_posix(self):
-        allowed_local = {"yaml_lite", "jsonschema_lite", "settings", "journal", "tracker_check", "queue_state"}
+        allowed_local = {"yaml_lite", "jsonschema_lite", "settings", "journal", "tracker_check", "queue_state", "risk_tier"}
         for pkg in PACKAGES:
             for rel, path in text_files(pkg):
                 if rel.endswith(".py"):

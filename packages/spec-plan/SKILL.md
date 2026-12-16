@@ -48,6 +48,21 @@ request of its own) before work starts, so every branch and worktree has it.
 python3 <skills>/spec-plan/scripts/spec_check.py --min-cli 2.1.0
 ```
 
+The CLI is `OPENSPEC_BIN` (a path, or a command such as
+`npx -y @fission-ai/openspec@latest`), else `openspec` in `PATH`. Run every
+other OpenSpec command through the same check, so the version that passed
+is the one that runs:
+
+```sh
+python3 <skills>/spec-plan/scripts/spec_check.py --exec validate --all --strict
+python3 <skills>/spec-plan/scripts/spec_check.py --archive-check <change>   # archive on a copy
+```
+
+A repo that already uses another schema keeps it until someone sets
+`schema: spec-plan` in `openspec/config.yaml`; changes opened before keep
+the schema in their own `.openspec.yaml`. When the packaged schema is newer
+than the repo's copy, `install_schema.py` says so and never overwrites it.
+
 Exits 1 when any check fails; a queue must stop. Checks: CLI present and new
 enough, `openspec/config.yaml` exists, `schema:` points at
 `openspec/schemas/<name>/`, `context:` is not empty, the schema has a specs
@@ -72,9 +87,12 @@ includes the pointer, `apply.instruction` ends with `openspec archive`,
    ticket-rounds, through its tracker adapter (`comment`); without it, with
    whatever tool reaches your tracker, or hand the plan to the developer to
    paste.
-5. `openspec validate --all --strict` must be green before a pull request
-   opens.
-6. After the pull request of the last phase merges: `openspec archive <name>`.
+5. `validate --all --strict` (through `--exec`) must be green and
+   `--archive-check <name>` ok before a pull request opens.
+6. After the pull request of the last phase merges, and not before:
+   `--archive-check <name>`, then `archive <name> --yes`. If the check fails,
+   another change to the same capability landed first: refresh the MODIFIED
+   blocks from the current spec.
 
 ## Context
 

@@ -6,6 +6,11 @@ Shorthands used below; write them out in full when you run a command:
 - `TR` = `python3 <skills>/ticket-rounds/scripts` (so `TR/settings.py` is
   `python3 <skills>/ticket-rounds/scripts/settings.py`)
 - `TALLY` = `python3 <skills>/pr-review/scripts/tally.py`
+- `OS` = `python3 <skills>/spec-plan/scripts/spec_check.py --min-cli <spec.min_cli_version> --exec`:
+  every OpenSpec call goes through it (`OS validate --all --strict`), so the
+  CLI that preflight checked is the one that runs. The CLI comes from
+  `OPENSPEC_BIN` (a path, or a command such as `npx -y @fission-ai/openspec@latest`)
+  or `openspec` in `PATH`; set `OPENSPEC_BIN` the same way in every session.
 
 `<skills>` is the folder that holds the installed skills. **Main** means
 the root of the main checkout; **worktree** means the root of the ticket's
@@ -107,15 +112,17 @@ For each picked ticket:
 `TR/settings.py needs-change --tier T --lane L` decides (exit 0 = needs a
 change; `spec.require_change_for`: all | tiers | lanes). When required:
 
-1. Use the spec-plan skill in the worktree: `openspec list --specs`, then
-   `openspec new change <name> --schema <spec.schema>`.
+1. Use the spec-plan skill in the worktree: `OS list --specs`, then
+   `OS new change <name> --schema <spec.schema>`.
 2. Write the specs (behavior only) and `tracker.md` (pointer);
-   `openspec instructions <artifact> --change <name>` prints each path.
+   `OS instructions <artifact> --change <name>` prints each path.
 3. Write the plan on the ticket (`comment`, body from a file), in
    `spec.languages.tracker`. Big tickets get phases; one change per phase or
    one change for all, with `tracker.md` saying which phase is last.
-4. `openspec validate --all --strict` green, then commit the change on the
-   ticket's branch.
+4. `OS validate --all --strict` green and
+   `python3 <skills>/spec-plan/scripts/spec_check.py --archive-check <name>` ok (it
+   archives a copy: a MODIFIED block older than the current spec fails here,
+   not after the merge), then commit the change on the ticket's branch.
 5. `J set KEY state=implementing change=<name> phase=1 last_phase=1`.
 
 ## 5. Implement (worktree)
@@ -150,11 +157,19 @@ change; `spec.require_change_for`: all | tiers | lanes). When required:
 ## 7. Stamp (worktree)
 
 ```sh
-python3 <skills>/ticket-rounds/scripts/quality_stamp.py stamp --review-summary .ticket-rounds/KEY/summary.json \
+python3 <skills>/ticket-rounds/scripts/quality_stamp.py stamp --key KEY \
+  --review-summary .ticket-rounds/KEY/summary.json \
   --run tests="<project test command>" \
-  --run openspec="openspec validate --all --strict" \
+  --run openspec="python3 <skills>/spec-plan/scripts/spec_check.py --min-cli <spec.min_cli_version> --exec validate --all --strict" \
   [--run smoke="<qa.smoke_cmd>"]
 ```
+
+`--key` makes the stamp judge the tier again on the real diff (the higher
+of the journal's tier and `risk_tier.py` on merge-base..HEAD): a fix that
+touches a high-risk path in a later round raises the tier, and a tier that
+needs an OpenSpec change (`settings.py needs-change`) fails the stamp until
+the review names the change (`TALLY rounds start --change <name>`) and the
+commit contains it. Low risk needs none.
 
 The worktree must be clean (no uncommitted or untracked files outside
 `.ticket-rounds/` and `.pr-review/`), so the runs test exactly the commit
@@ -164,7 +179,7 @@ commits and stamp again.
 ## 8. Pull request (worktree)
 
 1. `TR/quality_stamp.py verify --require tests --require openspec`
-   exit 0 (the stamp ran `openspec validate --all --strict` on this commit).
+   exit 0 (the stamp ran `OS validate --all --strict` on this commit).
 2. `git push -u origin <branch>`. Write the title to
    `.ticket-rounds/KEY/pr-title.txt` and the body (ticket link, change name,
    `TALLY summary --head HEAD --markdown`) to `.ticket-rounds/KEY/pr-body.md`, then
@@ -202,8 +217,14 @@ and ask the developer.
    request link). If an automation already moved it to done or later, the
    check says skip: leave it.
 3. Last phase of an OpenSpec change (`J show KEY` has `change` and
-   `last_phase`): `openspec archive <change>` on a branch from the base
-   branch, in its own small pull request or as the team's process says.
+   `last_phase`), only now that it is merged: on a branch from the updated
+   base branch, `python3 <skills>/spec-plan/scripts/spec_check.py --archive-check <change>`,
+   then `OS archive <change> --yes`, in its own small pull request or as the
+   team's process says. The change is found by its folder, so a squash merge
+   changes nothing. If the check fails, another change to the same capability
+   landed first: refresh this change's MODIFIED blocks from the current
+   spec, then archive. `J resume --reconcile` lists merged tickets whose
+   change is still active.
 4. Stop its local stack, then `git worktree remove <path>` without
    `--force`: if git refuses (uncommitted or unpushed work), keep it and
    list it in the report.
@@ -213,4 +234,14 @@ and ask the developer.
    conflicting branch is rebased onto the base, gets a new pr-review round
    with `--base <new merge-base>` and a new stamp, and its approval is asked
    again (approval is per commit).
-7. Free slot: back to step 3 with the next queued ticket.
+7. After an archive, run `--archive-check` for the other open tickets whose
+   change touches the same capability; a failure sends that ticket back to
+   step 4 to refresh its spec.
+8. Free slot: back to step 3 with the next queued ticket.
+
+## Cancelled ticket
+
+`J set KEY state=abandoned`. Its OpenSpec change lives only on its branch
+(step 4 commits it there), so nothing reaches the base branch: remove the
+worktree without `--force`, keep the branch unless the developer says to
+delete it, and leave the tracker state to the developer.
