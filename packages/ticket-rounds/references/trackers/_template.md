@@ -11,22 +11,39 @@ the operations you implement in `capabilities`.
 
 ## Credentials
 
-- `<TRACKER>_API_TOKEN` — what it is and where the developer creates it.
+- `<TRACKER>_API_TOKEN` — what it is and where the developer creates it
+  ("None" if the tracker needs no credentials).
 
 ## refs
 
 Keys this adapter reads from `tracker.refs` (ids, not secrets).
 
+## Keys
+
+What a key looks like, the `tracker.key_pattern` to set, and how a key
+becomes the tracker's id.
+
+## Identity
+
+How the tracker resolves "me" from the credentials (never an email or a
+user name in settings), and what happens with several assignees.
+
+## States
+
+How a state name maps to the tracker (status, column, label…), what to put
+in `tracker.states` and `aliases`, and what to do when the tracker has no
+blocked state (`blocked: null`).
+
 ## Operations
 
 ### list_mine(states)
-Command or MCP tool, with the fields to return.
+Command or MCP tool, with the fields to return and how to follow pages.
 
 ### get(key)
 Must include comments and attachments.
 
 ### set_state(key, state)
-How a state name maps to the tracker (status, column, label…).
+The write itself; run `settings.py move` first (contract, States).
 
 ### comment(key, body)
 
@@ -39,8 +56,9 @@ How a state name maps to the tracker (status, column, label…).
 ## Failures
 
 How this tracker signals not found, auth errors and rate limits (status
-codes, error fields), and how pages are followed. See the contract's
-Failures section for what the core expects.
+codes, error fields), how an error is told apart from an empty answer, and
+how pages are followed. See the contract's Failures section for what the
+core expects.
 
 ## Not supported
 

@@ -30,8 +30,9 @@ lint rejects them. Secrets are referenced by environment variable name
 | `tracker.adapter` | adapter file name in `references/trackers/` or `<extensions_dir>/trackers/` (required) |
 | `tracker.key_pattern` | regex a ticket key must match |
 | `tracker.branch_pattern` | branch name with `{key}` (required), `{lane}`, `{slug}` |
-| `tracker.states` | tracker state names: `ready` (list), `in_progress`, `in_review`, `done`, `blocked` |
-| `tracker.labels` | label names the core adds (`needs_human`, `spec_change`) |
+| `tracker.states` | tracker state names: `ready` (list), `in_progress`, `in_review`, `done`, `blocked` (`null` when the tracker has none) |
+| `tracker.states.aliases` | other states of the tracker's workflow and the stage each belongs to (`{"En revisión QA": "in_review"}`) |
+| `tracker.labels` | label names the core adds (`needs_human`, `spec_change`, `blocked` when there is no blocked state) |
 | `tracker.refs` | adapter-specific ids (team, project, board, list ids) |
 | `spec.provider` | always `openspec` |
 | `spec.schema` | OpenSpec schema the repo must use (default `spec-plan`) |

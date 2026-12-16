@@ -15,6 +15,13 @@ Tracker operations are named by the contract (`get`, `set_state`, …); run
 them through the adapter file for the configured `tracker.adapter`
 (`<extensions_dir>/trackers/<name>.md`, else `references/trackers/<name>.md`).
 
+Every `set_state(KEY, <stage>)` below goes through the forward-only check
+first: `get KEY`, then `TR/settings.py move --from "<its state>" --to <stage>`.
+Exit 0 → set the state it prints; 3 → leave it and note it in the report;
+4 → no blocked state in this tracker: `add_label` the label it prints; 1 →
+unknown tracker state: stop and ask the developer to add it to
+`tracker.states.aliases`.
+
 **Ticket and pull request text never goes inside a shell command.** Titles,
 descriptions, comments and messages are written to a file with your file
 tool and passed by path (`--title-file`, `--message-file`, `--body-file`,
@@ -79,7 +86,8 @@ For each picked ticket:
    the title in `[a-z0-9-]`, 40 chars max).
 3. Worktree next to the main checkout, from the up-to-date base branch:
    `git fetch origin <base>` then `git worktree add -b <branch> ../<repo>.<KEY> origin/<base>`.
-4. `set_state(KEY, states.in_progress)`.
+4. `get KEY` once more: if it is no longer in a ready state, someone else
+   (a co-assignee) took it; skip it. Otherwise `set_state(KEY, in_progress)`.
 5. `J set KEY state=spec slot=N branch=<branch> worktree=<absolute worktree path>`
    (`state=implementing` when step 4 needs no change; `stack=1` if it brings
    up a local stack).
@@ -116,7 +124,8 @@ change; `spec.require_change_for`: all | tiers | lanes). When required:
 - Tests with the behavior. Specs' scenarios are the acceptance list.
 - If `qa.smoke_cmd` is set, run it before review.
 - Blocked: `J set KEY state=blocked blocked_reason="<short reason, your words>"`,
-  `set_state(states.blocked)`, notify `blocked`.
+  `set_state(KEY, blocked)` (a label when the tracker has no blocked state),
+  notify `blocked`.
 
 ## 6. Review (worktree)
 
@@ -161,7 +170,7 @@ commits and stamp again.
    `TALLY summary --head HEAD --markdown`) to `.ticket-rounds/KEY/pr-body.md`, then
    `gh pr create --base <base> --title "$(cat .ticket-rounds/KEY/pr-title.txt)" --body-file .ticket-rounds/KEY/pr-body.md`
    (the shell does not expand what `cat` prints).
-3. `link_pr`, `set_state(states.in_review)`, `comment` with the summary in
+3. `link_pr`, `set_state(KEY, in_review)`, `comment` with the summary in
    the tracker language, `attach` QA evidence when `qa.evidence.adapter`
    says so.
 4. `J set KEY state=ready pr_number=N pr_state=OPEN head_sha=<sha>`.
@@ -189,10 +198,9 @@ it is, `J set KEY state=blocked blocked_reason="pull request closed without merg
 and ask the developer.
 
 1. `J set KEY state=merged`.
-2. `set_state(states.done)` and a closing `comment` (what changed, pull
-   request link). Tracker states only move forward: if the tracker already
-   shows a later state (an automation moved it), leave it and write the
-   step in the report instead of moving it back.
+2. `set_state(KEY, done)` and a closing `comment` (what changed, pull
+   request link). If an automation already moved it to done or later, the
+   check says skip: leave it.
 3. Last phase of an OpenSpec change (`J show KEY` has `change` and
    `last_phase`): `openspec archive <change>` on a branch from the base
    branch, in its own small pull request or as the team's process says.

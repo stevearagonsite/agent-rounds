@@ -23,12 +23,30 @@ project copy wins.
 
 ## refs
 
-- `team` — team key (for example `ENG`); used to resolve state ids.
+- `team` — team key (for example `ENG`); used to resolve state ids and to
+  keep `list_mine` to this team.
+
+## Keys
+
+Issue identifiers, `tracker.key_pattern` `^[A-Z][A-Z0-9]+-[0-9]+$` (the
+default). `issue(id:)` accepts the identifier directly.
+
+## Identity
+
+`viewer` is the owner of `LINEAR_API_KEY`; `assignedIssues` are the
+viewer's. Linear has one assignee per issue.
+
+## States
+
+Workflow states are per team and named freely: put the team's names in
+`tracker.states` and any extra ones (for example a QA column) in
+`tracker.states.aliases`. A team without a blocked state: `blocked: null`
+(the core adds the `blocked` label).
 
 ## Operations (GraphQL)
 
 ```sh
-gql() { curl -sS https://api.linear.app/graphql -H "Content-Type: application/json" \
+gql() { curl -sS --fail-with-body https://api.linear.app/graphql -H "Content-Type: application/json" \
   -H "Authorization: $LINEAR_API_KEY" --data "@$1"; }   # $1 = request JSON file
 ```
 
@@ -37,8 +55,8 @@ and pass its path; text such as a comment body only ever travels as a
 GraphQL variable inside that file. Lists are paginated (`first`, `after`,
 `pageInfo{hasNextPage endCursor}`): follow every page.
 
-- **list_mine(states)**
-  `{"query":"query($s:[String!]){viewer{assignedIssues(filter:{state:{name:{in:$s}}}){nodes{identifier title url state{name} labels{nodes{name}}}}}}","variables":{"s":["Todo"]}}`
+- **list_mine(states)** — repeat with `"after": <endCursor>` while `hasNextPage`:
+  `{"query":"query($s:[String!],$team:String!,$after:String){viewer{assignedIssues(first:50,after:$after,filter:{state:{name:{in:$s}},team:{key:{eq:$team}}}){pageInfo{hasNextPage endCursor} nodes{identifier title url state{name} labels{nodes{name}}}}}}","variables":{"s":["Todo"],"team":"ENG","after":null}}`
 - **get(key)**
   `{"query":"query($id:String!){issue(id:$id){identifier title description url state{name} assignee{name} labels{nodes{name}} comments{nodes{body createdAt user{name}}} attachments{nodes{title url}}}}","variables":{"id":"ENG-123"}}`
 - **set_state(key, state)** — resolve the state id once per team:
@@ -54,3 +72,15 @@ GraphQL variable inside that file. Lists are paginated (`first`, `after`,
   code host integration is on.
 - **attach(key, path, title)** — `fileUpload` returns an upload URL;
   `PUT` the file there, then `attachmentCreate(input:{issueId, url, title})`.
+
+## Failures
+
+- `curl --fail-with-body` turns HTTP errors (401, 5xx) into a non-zero exit.
+- GraphQL errors come with HTTP 200: an answer with `errors` is an error,
+  never an empty result, even if `data` is present.
+- Not found: `errors` says the entity was not found (or `data.issue` is
+  `null`).
+- Rate limit: HTTP 429 with an error whose `extensions.code` is
+  `RATELIMITED`; wait the seconds in `Retry-After`, then retry per the
+  contract.
+- Writes answer `success: false` on failure: treat it as an error.
