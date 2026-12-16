@@ -39,7 +39,7 @@ lint rejects them. Secrets are referenced by environment variable name
 | `spec.min_cli_version` | minimum OpenSpec CLI (default `2.1.0`) |
 | `spec.require_change_for` | `all`, `tiers` (uses `change_tiers`) or `lanes` (uses `change_lanes`) |
 | `spec.languages` | `specs` (default `en`) and `tracker` (default `es`) |
-| `repo.base_branch` | default target branch |
+| `repo.base_branch` | default target branch (v1 works with GitHub through `gh`; a code host contract for other hosts is future work) |
 | `repo.branches.<branch>` | `environment` it deploys to and review `bar` for pull requests into it |
 | `queue.slots` | tickets worked in parallel |
 | `queue.max_local_stacks` | local service stacks running at once |
@@ -49,7 +49,7 @@ lint rejects them. Secrets are referenced by environment variable name
 | `review.panel` | `voters`, `min_votes` |
 | `review.gates.<gate>` | `required`: `always`, `if_tsx`, `if_change`, `never`; optional `cmd` |
 | `review.bars.<bar>` | overrides of `caps`, `round_cap`, `gates` for a bar (future work, not in v1: review criteria per target branch, such as a rubric for promotions) |
-| `approval.<tier>` | `self`, `owner`, `human`, `owner+human` |
+| `approval.<tier>` | `owner`, `human`, `owner+human`: a person always approves and merges; the agent never does |
 | `owners.<area>` | `paths` (repo-relative globs) and `handles` |
 | `models.<role>` / `efforts.<role>` | per role (`implementer`, `planner`, `hunter`, `voter`); `null` model = harness default |
 | `system1` | see [system1/contract.md](system1/contract.md) |

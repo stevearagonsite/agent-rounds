@@ -76,7 +76,10 @@ its merged settings here). The ledger keeps it for the later calls.
    python3 <skills>/pr-review/scripts/tally.py respond --id R1-3 --kind false-positive --note "why"
    ```
    Kinds: `fixed`, `wontfix`, `false-positive`, `deferred` (name the
-   follow-up). A 🔴 cannot be `wontfix`. Recurrent noise:
+   follow-up). A 🔴 cannot be `wontfix`, and a 🔴 answered `deferred` keeps
+   the review from converging until a person accepts it in so many words;
+   only then record it, as said:
+   `python3 <skills>/pr-review/scripts/tally.py human-ack --id R1-2 --by "<who>" --note "<what they said>"`. Recurrent noise:
    `python3 <skills>/pr-review/scripts/tally.py suppress --id R1-4 --reason "..."`.
    Then record each gate of the round:
    `python3 <skills>/pr-review/scripts/tally.py gate --name <gate> --result pass|fail|skipped --note "..."`

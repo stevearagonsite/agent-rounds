@@ -44,7 +44,7 @@
       "light": { "caps": { "yellow": 3, "purple": 0 }, "round_cap": 2 }
     }
   },
-  "approval": { "low": "self", "medium": "owner", "high": "owner+human" },
+  "approval": { "low": "human", "medium": "owner", "high": "owner+human" },
   "owners": {},
   "models": {
     "implementer": null,

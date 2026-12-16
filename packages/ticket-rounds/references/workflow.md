@@ -205,8 +205,8 @@ commits and stamp again.
 
 ## 9. Approval
 
-`approval.<tier>`:
-- `self` — the agent may merge once CI is green.
+`approval.<tier>` says who approves; a person always approves and merges,
+never the agent (it neither merges nor approves a review):
 - `owner` — an owner of the touched area approves (`owners.<area>.paths`
   match the diff); request their review with
   `gh pr edit N --add-reviewer <handle>` for each of `owners.<area>.handles`

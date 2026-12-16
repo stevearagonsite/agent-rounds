@@ -148,7 +148,7 @@
       "additionalProperties": false,
       "required": ["low", "medium", "high"],
       "patternProperties": {
-        "^(low|medium|high)$": { "enum": ["self", "owner", "human", "owner+human"] }
+        "^(low|medium|high)$": { "enum": ["owner", "human", "owner+human"] }
       }
     },
     "owners": {

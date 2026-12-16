@@ -89,8 +89,9 @@ Follow [references/workflow.md](references/workflow.md). In short:
    `python3 <skills>/ticket-rounds/scripts/quality_stamp.py verify --require tests --require openspec` passes. Open it, then
    `link_pr`, `set_state(in_review)`, comment the review summary on the
    ticket, `python3 <skills>/ticket-rounds/scripts/notify.py --event ready_for_human`.
-9. **Approval** per tier (`approval.<tier>`): `self`, `owner`, `human`,
-   `owner+human`. Owners come from `owners.<area>.paths`.
+9. **Approval** per tier (`approval.<tier>`): `owner`, `human` or
+   `owner+human`. A person approves and merges; the agent never does.
+   Owners come from `owners.<area>.paths`.
 10. **After the merge.** `set_state(done)` (forward only), comment the
     result, archive the OpenSpec change if this was the last phase
     (`--archive-check`, then archive), remove the worktree without `--force`,
@@ -106,8 +107,7 @@ every command. Record every step in the journal (`journal.py set` /
 ## Rules
 
 - Never push to the base branch, never force-push a branch someone else
-  reviewed, never merge on the developer's behalf unless `approval.<tier>`
-  is `self`.
+  reviewed, never merge or approve a pull request: a person does both.
 - The queue only takes tickets already assigned to the developer and never
   removes labels; assigning and clearing labels are the developer's.
 - A tracker operation the adapter lacks is not skipped silently: write the

@@ -21,6 +21,9 @@ Commands
   raised [--json]                     findings already raised (kept by the panel), for the
                                       hunters of the next round: reuse their titles
   respond --id ID --kind KIND --note TEXT [--sha SHA]
+  human-ack --id ID --by WHO --note TEXT
+                                      a person accepts shipping a 🔴 answered `deferred`;
+                                      only on that person's explicit word, recorded as given
                                       KIND: fixed | wontfix | false-positive | deferred
   suppress (--id ID | --fingerprint FP) --reason TEXT
   gate --name NAME --result pass|fail|skipped [--note TEXT] [--round N]
@@ -388,6 +391,16 @@ class Ledger:
         f["response"] = {"kind": kind, "note": note.strip(), "sha": sha, "at": _now()}
         return f
 
+    def human_ack(self, fid, by, note):
+        """A person accepts a deferred red; without it the red blocks convergence like an open one."""
+        if not (by or "").strip() or not (note or "").strip():
+            raise TallyError("human-ack needs --by (who said it) and --note (what they said)")
+        f = self.find(fid)
+        if f["sev"] != "red" or (f.get("response") or {}).get("kind") != "deferred":
+            raise TallyError("%s is not a 🔴 answered `deferred`; nothing to accept" % fid)
+        f["human_ack"] = {"by": by.strip(), "note": note.strip(), "at": _now()}
+        return f
+
     def suppress(self, reason, fid=None, fp=None):
         if not reason or not reason.strip():
             raise TallyError("suppress needs a reason")
@@ -446,6 +459,8 @@ class Ledger:
         unanswered = [f["id"] for f in open_findings if not f.get("response")]
         red_wontfix = [f["id"] for f in open_findings
                        if f["sev"] == "red" and (f.get("response") or {}).get("kind") == "wontfix"]
+        red_deferred = [f["id"] for f in open_findings if f["sev"] == "red"
+                        and (f.get("response") or {}).get("kind") == "deferred" and not f.get("human_ack")]
         counts = {s: {"open": 0, "over-cap": 0} for s in SEVERITIES}
         for r in self.rounds:
             for f in r["findings"]:
@@ -453,7 +468,8 @@ class Ledger:
                     counts[f["sev"]][f["status"]] += 1
         over_cap_pending = [f["id"] for r in self.rounds for f in r["findings"]
                             if f["status"] == "over-cap" and not f.get("response")]
-        converged = not (missing or failed or unanswered or red_wontfix or head_unreviewed or over_cap_pending)
+        converged = not (missing or failed or unanswered or red_wontfix or red_deferred or head_unreviewed
+                         or over_cap_pending)
         return {
             "rounds": len(self.rounds),
             "range": "%s..%s" % (self.rounds[0]["base"], last["head"]),
@@ -468,6 +484,7 @@ class Ledger:
             "counts": counts,
             "unanswered": unanswered,
             "red_wontfix": red_wontfix,
+            "red_deferred": red_deferred,
             "head_unreviewed": head_unreviewed,
             "over_cap_pending": over_cap_pending,
             "converged": converged,
@@ -494,6 +511,8 @@ def render_markdown(led, s):
             resp = f.get("response") or {}
             rtext = "%s%s: %s" % (resp.get("kind", "UNANSWERED"), " " + resp["sha"][:9] if resp.get("sha") else "",
                                   resp.get("note", ""))
+            if f.get("human_ack"):
+                rtext += " (accepted by %s: %s)" % (f["human_ack"]["by"], f["human_ack"]["note"])
             out.append("| %s | %s | %s:%s | %s | %s |" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "",
                                                        f["title"], rtext))
     serial = [str(r["n"]) for r in led.rounds if r.get("panel") == "sequential"]
@@ -533,6 +552,10 @@ def build_parser():
     p.add_argument("--kind", required=True)
     p.add_argument("--note", required=True)
     p.add_argument("--sha")
+    p = sub.add_parser("human-ack")
+    p.add_argument("--id", required=True)
+    p.add_argument("--by", required=True, help="the person who accepted it")
+    p.add_argument("--note", required=True, help="what they said, as said")
     p = sub.add_parser("suppress")
     p.add_argument("--id")
     p.add_argument("--fingerprint")
@@ -611,6 +634,10 @@ def main(argv=None):
             led.respond(args.id, args.kind, args.note, args.sha)
             led.save()
             return EXIT_OK
+        if args.cmd == "human-ack":
+            led.human_ack(args.id, args.by, args.note)
+            led.save()
+            return EXIT_OK
         if args.cmd == "suppress":
             fp = led.suppress(args.reason, args.id, args.fingerprint)
             led.save()
@@ -629,7 +656,8 @@ def main(argv=None):
                 print(render_markdown(led, s))
             else:
                 print("converged" if s["converged"] else "NOT converged")
-                for key in ("missing_gates", "failed_gates", "unanswered", "red_wontfix", "over_cap_pending"):
+                for key in ("missing_gates", "failed_gates", "unanswered", "red_wontfix", "red_deferred",
+                            "over_cap_pending"):
                     if s[key]:
                         print("  %s: %s" % (key, ", ".join(s[key])))
                 for failed in s["failed_gates"]:
