@@ -178,6 +178,9 @@ class Journal:
         plan = []
         for t in self.list():
             if t["state"] in TERMINAL:
+                if reconcile and t["state"] == "closed" and _unarchived(t):
+                    plan.append({"key": t["key"], "state": t["state"], "next": NEXT_STEP["merged"],
+                                 "drift": [_unarchived(t)], "applied": []})
                 continue
             item = {"key": t["key"], "state": t["state"], "next": NEXT_STEP.get(t["state"], ""), "drift": [],
                     "applied": []}
@@ -239,6 +242,18 @@ class Journal:
                 item["state"] = updates.get("state", item["state"])
             else:
                 item["drift"].append("would set %s" % json.dumps(updates, sort_keys=True))
+        if updates.get("state", state) in ("merged", "closed") and _unarchived(t):
+            item["drift"].append(_unarchived(t))
+
+
+def _unarchived(t):
+    """The ticket's last-phase OpenSpec change is still active in the main checkout."""
+    change = t.get("change")
+    if not change or (t.get("last_phase") is not None and t.get("phase") != t.get("last_phase")):
+        return None
+    if os.path.isdir(os.path.join(shared_root(), "openspec", "changes", change)):
+        return "OpenSpec change %s is not archived yet (workflow.md step 10)" % change
+    return None
 
 
 def _worktree_head(path):

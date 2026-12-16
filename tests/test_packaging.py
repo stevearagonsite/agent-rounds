@@ -64,7 +64,7 @@ class ManifestTest(unittest.TestCase):
 
 
 STDLIB = {"argparse", "contextlib", "datetime", "filecmp", "fnmatch", "glob", "hashlib", "http", "io", "itertools",
-          "json", "math", "os", "re", "shutil", "sqlite3", "statistics", "subprocess", "sys", "tempfile", "time", "unicodedata", "urllib"}
+          "json", "math", "os", "re", "shlex", "shutil", "sqlite3", "statistics", "subprocess", "sys", "tempfile", "time", "unicodedata", "urllib"}
 
 
 class NeutralityTest(unittest.TestCase):

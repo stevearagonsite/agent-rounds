@@ -74,6 +74,25 @@ def is_skill_folder(path):
     return os.path.realpath(repo_root(path)) != path
 
 
+def _schema_version(folder):
+    try:
+        return int((yaml_lite.load_file(os.path.join(folder, "schema.yaml")) or {}).get("version"))
+    except (yaml_lite.YamlError, OSError, TypeError, ValueError):
+        return None
+
+
+def schema_drift(dest):
+    """Why the repo's copy differs from the package's, without touching it."""
+    have, ship = _schema_version(dest), _schema_version(PKG_SCHEMA)
+    where = "openspec/schemas/%s/" % SCHEMA_NAME
+    compare = "compare with `diff -ru %s %s` and update it by hand" % (PKG_SCHEMA, where)
+    if have is not None and ship is not None and have < ship:
+        return "keep existing %s: version %d is older than the packaged version %d; %s" % (where, have, ship, compare)
+    if have is not None and ship is not None and have > ship:
+        return "keep existing %s: version %d is newer than this package (%d); update the package" % (where, have, ship)
+    return "keep existing %s: same version %s but edited in this repo; %s" % (where, have, compare)
+
+
 def install(root, specs_lang="en", tracker_lang="es", dry_run=False):
     actions, problems = [], []
     if is_skill_folder(root):
@@ -86,7 +105,7 @@ def install(root, specs_lang="en", tracker_lang="es", dry_run=False):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.copytree(PKG_SCHEMA, dest)
     elif _dirs_differ(PKG_SCHEMA, dest):
-        actions.append("keep existing openspec/schemas/%s/ (differs from the packaged copy)" % SCHEMA_NAME)
+        actions.append(schema_drift(dest))
 
     cfg = os.path.join(root, "openspec", "config.yaml")
     if not os.path.isfile(cfg):

@@ -1,9 +1,13 @@
 #!/bin/sh
 # Fake OpenSpec CLI for tests. Controlled by:
-#   FAKE_OPENSPEC_VERSION        printed by --version (default 2.4.1)
+#   FAKE_OPENSPEC_VERSION        printed by --version, backslash escapes allowed (default 2.4.1)
 #   FAKE_OPENSPEC_VALIDATE_EXIT  exit code of `validate` (default 0)
 #   FAKE_OPENSPEC_SCHEMA_EXIT    exit code of `schema validate` (default 0)
+#   FAKE_OPENSPEC_ARCHIVE_EXIT   exit code of `archive` (default 0; on 0 it moves the change in cwd)
+#   FAKE_OPENSPEC_LOG            file that gets one line per call
+[ -n "$FAKE_OPENSPEC_LOG" ] && echo "$0 $*" >> "$FAKE_OPENSPEC_LOG"
 case "$1" in
+  --version) printf '%b\n' "${FAKE_OPENSPEC_VERSION:-2.4.1}" ;;
   schema)
     [ "$2" = validate ] || { echo "fake openspec: unsupported $*" >&2; exit 64; }
     if [ "${FAKE_OPENSPEC_SCHEMA_EXIT:-0}" = 0 ]; then
@@ -13,13 +17,21 @@ case "$1" in
       echo "  error: Template file 'tracker.md' not found for artifact 'tracker'"
     fi
     exit "${FAKE_OPENSPEC_SCHEMA_EXIT:-0}" ;;
-  --version) echo "${FAKE_OPENSPEC_VERSION:-2.4.1}" ;;
   validate)
     if [ "${FAKE_OPENSPEC_VALIDATE_EXIT:-0}" = 0 ]; then
       echo "Totals: 1 passed, 0 failed (1 items)"
     else
+      echo "✗ change/broken-change"
       echo "Totals: 0 passed, 1 failed (1 items)"
+      echo "Details: openspec validate broken-change --type change"
     fi
     exit "${FAKE_OPENSPEC_VALIDATE_EXIT:-0}" ;;
+  archive)
+    if [ "${FAKE_OPENSPEC_ARCHIVE_EXIT:-0}" != 0 ]; then
+      echo "cart-total MODIFIED failed for header \"### Requirement: Total\" - Refresh the change spec before archiving."
+      echo "Aborted. No files were changed."
+      exit "$FAKE_OPENSPEC_ARCHIVE_EXIT"
+    fi
+    mkdir -p openspec/changes/archive && mv "openspec/changes/$2" "openspec/changes/archive/x-$2" && echo "archived $2" ;;
   *) echo "fake openspec: unsupported $*" >&2; exit 64 ;;
 esac

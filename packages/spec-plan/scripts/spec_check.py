@@ -16,16 +16,24 @@ starts. Checks, in order:
   validate       `openspec validate --all --strict` passes
 
 Usage: spec_check.py [--root DIR] [--min-cli 2.1.0] [--expect-schema NAME] [--openspec-bin openspec] [--json]
+       spec_check.py [--min-cli 2.1.0] --exec ARGS...        run the checked CLI with ARGS (only if new enough)
+       spec_check.py [--min-cli 2.1.0] --archive-check NAME  try `openspec archive NAME` on a copy of openspec/
 --root defaults to the git top level of the current directory.
-The binary can also come from $OPENSPEC_BIN.
+The binary comes from --openspec-bin, else $OPENSPEC_BIN, else `openspec` in PATH. It may be a path
+(spaces allowed) or a command with arguments, for example "npx -y @fission-ai/openspec@latest".
+Use --exec for every other OpenSpec call (validate in the stamp, the spec gate), so the version that
+was checked is the one that runs.
 """
 
 import argparse
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
 
@@ -35,17 +43,64 @@ import yaml_lite  # noqa: E402
 DEFAULT_MIN_CLI = "2.1.0"
 
 
+INSTALL_HINT = ("install OpenSpec %s or later: `npm install -g @fission-ai/openspec@latest`, or without a global "
+                "install set OPENSPEC_BIN=\"npx -y @fission-ai/openspec@latest\"")
+_VERSION = r"v?(\d+)\.(\d+)(?:\.(\d+))?(-[0-9A-Za-z.-]+)?"
+_CAPABILITY = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
 def parse_version(text):
-    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
-    if not m:
+    """(major, minor, patch, release) from `openspec --version`, or None.
+
+    A line holding only a version wins over versions inside other lines (update notices, runtime
+    warnings); a prerelease (2.1.0-beta.1) sorts below its release."""
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    found = None
+    for ln in lines:
+        found = re.fullmatch(r"(?:openspec\s+)?(?:version\s+)?" + _VERSION, ln, re.I)
+        if found:
+            break
+    if found is None:
+        for ln in lines:
+            found = re.search(_VERSION, ln)
+            if found:
+                break
+    if found is None:
         return None
-    return tuple(int(x or 0) for x in m.groups())
+    major, minor, patch, pre = found.groups()
+    return int(major), int(minor), int(patch or 0), 0 if pre else 1
+
+
+def show_version(v):
+    return "%d.%d.%d%s" % (v[0], v[1], v[2], "" if v[3] else " (prerelease)")
+
+
+def command_of(openspec_bin):
+    """One executable path (spaces allowed) or a command with arguments."""
+    if os.path.isfile(openspec_bin) or shutil.which(openspec_bin):
+        return [openspec_bin]
+    try:
+        return shlex.split(openspec_bin) or [openspec_bin]
+    except ValueError:
+        return [openspec_bin]
+
+
+def cli_version(cmd, root, min_cli):
+    """(ok, version tuple or None, detail)."""
+    code, out, err = _run(cmd + ["--version"], root)
+    have = parse_version(out) if code == 0 else None
+    if have is None:
+        return False, None, "OpenSpec CLI not available (%s); %s" % (
+            (err.strip() or out.strip() or "no version").splitlines()[-1], INSTALL_HINT % min_cli)
+    if have < parse_version(min_cli):
+        return False, have, "openspec %s, minimum %s; %s" % (show_version(have), min_cli, INSTALL_HINT % min_cli)
+    return True, have, "openspec %s, minimum %s" % (show_version(have), min_cli)
 
 
 def _run(cmd, cwd):
     try:
         proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300)
-    except FileNotFoundError:
+    except (FileNotFoundError, PermissionError):
         return None, "", "not found: %s" % cmd[0]
     except subprocess.TimeoutExpired:
         return None, "", "timed out: %s" % " ".join(cmd)
@@ -55,6 +110,7 @@ def _run(cmd, cwd):
 class Report:
     def __init__(self):
         self.checks = []
+        self.warnings = []
 
     def add(self, cid, ok, detail):
         self.checks.append({"id": cid, "ok": bool(ok), "detail": detail})
@@ -76,14 +132,9 @@ def _last_line(text):
 
 def check(root, min_cli=DEFAULT_MIN_CLI, openspec_bin="openspec", expect_schema=None):
     rep = Report()
-
-    code, out, err = _run([openspec_bin, "--version"], root)
-    have = parse_version(out) if code == 0 else None
-    need = parse_version(min_cli)
-    if have is None:
-        rep.add("cli", False, "openspec CLI not available (%s)" % (err.strip() or "no version"))
-    else:
-        rep.add("cli", have >= need, "openspec %s, minimum %s" % (".".join(map(str, have)), min_cli))
+    cmd = command_of(openspec_bin)
+    cli_ok, have, detail = cli_version(cmd, root, min_cli)
+    rep.add("cli", cli_ok, detail)
 
     cfg_path = os.path.join(root, "openspec", "config.yaml")
     config = None
@@ -146,21 +197,77 @@ def check(root, min_cli=DEFAULT_MIN_CLI, openspec_bin="openspec", expect_schema=
                 "apply.instruction ends with: %s" % (last or "<empty>"))
 
     if have is not None and schema_name:
-        code, out, err = _run([openspec_bin, "schema", "validate", schema_name], root)
+        code, out, err = _run(cmd + ["schema", "validate", schema_name], root)
         lines = [ln.strip() for ln in (out + "\n" + err).splitlines()
                  if ln.strip() and not ln.lower().startswith("note:")]
         rep.add("schema_valid", code == 0, "openspec schema validate %s: %s"
                 % (schema_name, "; ".join(lines[-3:]) or "exit %s" % code))
+    elif have is None:
+        rep.add("schema_valid", False, "skipped: the OpenSpec CLI is not available")
     else:
-        rep.add("schema_valid", False, "skipped: CLI or schema missing")
+        rep.add("schema_valid", False, "skipped: no project schema to validate (see schema_ref)")
 
     if have is not None and config is not None:
-        code, out, err = _run([openspec_bin, "validate", "--all", "--strict", "--no-interactive"], root)
-        detail = (out.strip().splitlines() or err.strip().splitlines() or [""])[-1]
-        rep.add("validate", code == 0, "openspec validate --all --strict: %s" % (detail or "exit %s" % code))
+        code, out, err = _run(cmd + ["validate", "--all", "--strict", "--no-interactive"], root)
+        lines = [ln.strip() for ln in (out + "\n" + err).splitlines() if ln.strip()]
+        failed = [ln for ln in lines if ln.startswith(("✗", "x ", "FAIL"))]
+        totals = [ln for ln in lines if ln.lower().startswith("totals")]
+        detail = "; ".join(failed[:5] + totals[-1:]) or (lines[-1] if lines else "exit %s" % code)
+        rep.add("validate", code == 0, "openspec validate --all --strict: %s" % detail)
     else:
         rep.add("validate", False, "skipped: CLI or config missing")
+    rep.warnings += capability_warnings(root)
     return rep
+
+
+def capability_warnings(root):
+    """Capability folders should be kebab-case ASCII: a space or an accent makes a second, near-duplicate name."""
+    dirs = [os.path.join(root, "openspec", "specs")]
+    changes = os.path.join(root, "openspec", "changes")
+    if os.path.isdir(changes):
+        dirs += [os.path.join(changes, c, "specs") for c in sorted(os.listdir(changes)) if c != "archive"]
+    out = []
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for name in sorted(os.listdir(d)):
+            if os.path.isdir(os.path.join(d, name)) and not _CAPABILITY.match(name):
+                out.append("capability '%s' (%s) is not kebab-case ASCII; prefer [a-z0-9-] names in the specs "
+                           "language" % (name, os.path.relpath(d, root)))
+    return out
+
+
+def exec_cli(cmd, root, min_cli, args):
+    ok, _, detail = cli_version(cmd, root, min_cli)
+    if not ok:
+        print("spec-check: %s" % detail, file=sys.stderr)
+        return 127
+    try:
+        return subprocess.run(cmd + list(args), cwd=root).returncode
+    except OSError as exc:
+        print("spec-check: %s" % exc, file=sys.stderr)
+        return 127
+
+
+def archive_check(cmd, root, min_cli, change):
+    """Run `openspec archive CHANGE` on a copy of openspec/: a stale MODIFIED block shows up before the merge."""
+    ok, _, detail = cli_version(cmd, root, min_cli)
+    if not ok:
+        print("spec-check: %s" % detail, file=sys.stderr)
+        return 127
+    if not os.path.isdir(os.path.join(root, "openspec", "changes", change)):
+        print("spec-check: no active change '%s'" % change, file=sys.stderr)
+        return 1
+    work = tempfile.mkdtemp(prefix="spec-check-archive-")
+    try:
+        shutil.copytree(os.path.join(root, "openspec"), os.path.join(work, "openspec"))
+        code, out, err = _run(cmd + ["archive", change, "--yes"], work)
+        print((out + err).strip())
+        print("archive-check %s: %s" % (change, "ok" if code == 0 else "FAILED; refresh the change against the "
+                                                                    "current specs before the merge"))
+        return 0 if code == 0 else 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def main(argv=None):
@@ -170,18 +277,27 @@ def main(argv=None):
     ap.add_argument("--openspec-bin", default=os.environ.get("OPENSPEC_BIN", "openspec"))
     ap.add_argument("--expect-schema", help="fail unless config.yaml names this schema")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--archive-check", metavar="CHANGE", help="try archiving CHANGE on a copy of openspec/")
+    ap.add_argument("--exec", nargs=argparse.REMAINDER, help="run the checked OpenSpec CLI with these arguments")
     args = ap.parse_args(argv)
     if args.root:
         root = args.root
     else:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
         root = top.stdout.strip() if top.returncode == 0 else "."
-    rep = check(os.path.abspath(root), args.min_cli, args.openspec_bin, args.expect_schema)
+    root = os.path.abspath(root)
+    if args.exec is not None:
+        return exec_cli(command_of(args.openspec_bin), root, args.min_cli, args.exec)
+    if args.archive_check:
+        return archive_check(command_of(args.openspec_bin), root, args.min_cli, args.archive_check)
+    rep = check(root, args.min_cli, args.openspec_bin, args.expect_schema)
     if args.json:
-        print(json.dumps({"ok": rep.ok, "checks": rep.checks}, indent=2))
+        print(json.dumps({"ok": rep.ok, "checks": rep.checks, "warnings": rep.warnings}, indent=2))
     else:
         for c in rep.checks:
             print("%s %-16s %s" % ("PASS" if c["ok"] else "FAIL", c["id"], c["detail"]))
+        for w in rep.warnings:
+            print("WARN %s" % w)
         print("spec-check: %s" % ("ok" if rep.ok else "FAILED, stop the queue"))
     return 0 if rep.ok else 1
 
