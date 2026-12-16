@@ -105,6 +105,18 @@ class ClassSweepTest(unittest.TestCase):
         self.assertIn("also at api/orders.py:26, api/sync.py:12, web/src/Checkout.tsx:12", md)
 
 
+class SweepAndHuntersAgreeTest(unittest.TestCase):
+    def test_an_instance_found_twice_is_listed_once(self):
+        led = tally.Ledger(os.path.join(helpers.tempdir(self), "l.json"))
+        led.start_round("b", "h", files=FILES, lines={f: [[1, 60]] for f in FILES})
+        added = led.apply_caps([
+            cand("api/orders.py", 13, "Logs the whole user object", "pii-in-logs",
+                 instances=[{"file": "api/sync.py", "line": 12}, {"file": "api/orders.py", "line": 13}]),
+            cand("api/sync.py", 12, "sync logs the user", "pii-in-logs"),
+        ])
+        self.assertEqual([(i["file"], i["line"]) for i in added[0]["instances"]], [("api/sync.py", 12)])
+
+
 class CliRequiresCitedVotesTest(unittest.TestCase):
     def test_a_bare_vote_count_is_refused(self):
         d = helpers.tempdir(self)

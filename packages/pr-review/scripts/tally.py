@@ -225,6 +225,16 @@ def _class(raw):
     return value.strip().lower() if isinstance(value, str) and value.strip() else None
 
 
+def _add_instances(f, spots):
+    """Instances of f's class, once each, never f's own place."""
+    have = {(f["file"], f.get("line"))} | {(i["file"], i.get("line")) for i in f.get("instances", [])}
+    for spot in spots:
+        where = (spot["file"], spot.get("line"))
+        if where not in have:
+            f.setdefault("instances", []).append(spot)
+            have.add(where)
+
+
 def merge_duplicates(candidates):
     """Same class, same file, lines within NEAR_LINES: one defect seen by several hunters. Keep the first."""
     out = []
@@ -434,9 +444,8 @@ class Ledger:
                 if primary is not None:
                     # class sweep: one finding per class, every instance listed under it, one cap slot
                     f["status"], f["merged_into"] = "merged", primary["id"]
-                    primary.setdefault("instances", []).append({"file": f["file"], "line": f.get("line"),
-                                                                "title": f["title"]})
-                    primary["instances"] += f.get("instances", [])
+                    _add_instances(primary, [{"file": f["file"], "line": f.get("line"), "title": f["title"]}]
+                                   + f.get("instances", []))
                 elif cap is not None and kept_by_sev[f["sev"]] >= cap:
                     f["status"] = "over-cap"
                 else:
@@ -459,7 +468,7 @@ class Ledger:
                 spot["line"] = _as_int(spot["line"])
             (kept if self._in_scope(rnd, spot) else dropped).append(spot)
         if kept:
-            f["instances"] = kept
+            _add_instances(f, kept)
         if dropped:
             f["instances_dropped"] = ["%s:%s" % (d["file"], d["line"]) for d in dropped]
 
