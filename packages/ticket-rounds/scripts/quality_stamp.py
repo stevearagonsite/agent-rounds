@@ -71,7 +71,10 @@ def stamp(repo, rev, review_summary, runs):
         reasons.append("review summary is for %s, not %s" % (review_summary["head"][:12], sha[:12]))
     if not review_summary.get("converged"):
         reasons.append("review did not converge")
-    if git(["status", "--porcelain", "--", ".", ":(exclude).ticket-rounds", ":(exclude).pr-review"], repo):
+    tracked = git(["status", "--porcelain", "--untracked-files=no"], repo)
+    untracked = git(["status", "--porcelain", "--untracked-files=all", "--", ".",
+                     ":(exclude).ticket-rounds", ":(exclude).pr-review"], repo)  # queue state is not code
+    if tracked or untracked:
         # the runs below would test files the pushed commit does not have
         reasons.append("working tree has changes that are not committed (tracked or untracked); keep "
                        "review files under .ticket-rounds/ or .pr-review/")

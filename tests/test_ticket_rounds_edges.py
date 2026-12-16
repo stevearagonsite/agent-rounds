@@ -141,6 +141,14 @@ class StampStateDirTest(unittest.TestCase):
         data = qs.stamp(repo, "HEAD", {"head": sha, "converged": True}, [("tests", "true")])
         self.assertTrue(data["ok"], data["reasons"])
 
+    def test_tracked_repo_layer_edits_still_count(self):
+        repo = helpers.git_repo(self)
+        write_json(os.path.join(repo, ".ticket-rounds", "config.json"), {"qa": {"smoke_cmd": "make smoke"}})
+        sha = helpers.commit(repo, {"app.py": "x = 1\n"})
+        write_json(os.path.join(repo, ".ticket-rounds", "config.json"), {"qa": {"smoke_cmd": "true"}})
+        data = qs.stamp(repo, "HEAD", {"head": sha, "converged": True}, [])
+        self.assertFalse(data["ok"])
+
 
 class RiskTierTest(unittest.TestCase):
     def setUp(self):
