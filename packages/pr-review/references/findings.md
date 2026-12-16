@@ -44,7 +44,12 @@ formatter would catch is never a finding.
 | `rejected-by-panel` | fewer than `min_votes` yes votes |
 | `out-of-scope` | not on a line this round's diff added or changed |
 | `suppressed` | fingerprint on the suppress list |
-| `repeat` | same fingerprint already answered in an earlier round |
+| `repeat` | same fingerprint already answered in an earlier round (not as `fixed`) |
+
+A finding answered `fixed` that the panel confirms again in a later round is
+not a repeat: the fix did not hold, so it opens again with `reopens` set to
+the earlier id. `over-cap` findings are listed under the summary table
+("and N more over the cap"), never dropped silently.
 
 ## Responses
 

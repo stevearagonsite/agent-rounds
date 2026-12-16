@@ -25,7 +25,10 @@ passes its merged settings here).
    python3 scripts/tally.py rounds start --base "$(git merge-base origin/<target> HEAD)" [--change <openspec-change>]
    python3 scripts/tally.py rounds start            # round 2+: previous head..HEAD
    ```
-   Exit 3 means the round cap was reached: go to **Round cap**.
+   Exit 3 means the round cap was reached: go to **Round cap**. If the branch
+   was rebased or amended since the last round, `rounds start` refuses to pin
+   to the old head: pass `--base` with the new merge-base (the whole branch is
+   reviewed again; answered findings still count as repeats).
 2. **Hunt.** Run each hunter in `references/hunters/` over the round's diff
    (`git diff <base>..<head>`). Launch one subagent per hunter if your
    harness supports subagents; otherwise run them one after another, each
@@ -54,9 +57,11 @@ passes its merged settings here).
 7. **Converge or loop.** If anything was fixed, start the next round (only
    the new commits). Otherwise:
    ```sh
-   python3 scripts/tally.py summary          # 0 converged, 1 missing gate, 2 not converged
-   python3 scripts/tally.py summary --markdown
+   python3 scripts/tally.py summary --head HEAD   # 0 converged, 1 missing gate, 2 not converged
+   python3 scripts/tally.py summary --head HEAD --markdown
    ```
+   `--head HEAD` fails while there are commits after the last reviewed
+   round (a fix is code nobody reviewed yet): start another round.
 
 ## Round cap
 
@@ -74,8 +79,9 @@ keep the review on what matters; findings above the cap are recorded as
 
 ## Done
 
-Converged = every required gate recorded and passing on the last round,
-every open finding answered, no 🔴 answered with `wontfix`. Show the
+Converged = every required gate recorded and passing on every round,
+every open finding answered, no 🔴 answered with `wontfix`, and the head
+you hand over is the last reviewed head. Show the
 `--markdown` summary to the human; do not paste raw hunter output.
 
 Why this skill does not wrap a public review plugin:

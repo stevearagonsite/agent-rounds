@@ -21,8 +21,11 @@ Commands
   suppress (--id ID | --fingerprint FP) --reason TEXT
   gate --name NAME --result pass|fail|skipped [--note TEXT] [--round N]
                                       every round needs its own required gates
-  summary [--json] [--markdown]       exit 0 converged, 1 a required gate has
-                                      no result, 2 not converged
+  summary [--head REV] [--json] [--markdown]
+                                      exit 0 converged, 1 a required gate has
+                                      no result, 2 not converged. --head (use
+                                      HEAD) fails when commits were added after
+                                      the last reviewed head
 
 Common options: --ledger PATH (default .pr-review/<branch>.json at the repo
 root) and --config PATH (JSON with a `review` key; defaults ship in
@@ -96,8 +99,43 @@ def fingerprint(f):
 
 def diff_scope(base, head, cwd=None):
     """Files and added/modified line ranges (in head) of base..head."""
-    text = _git(["diff", "--unified=0", "--no-color", "--no-renames", "%s..%s" % (base, head)], cwd=cwd)
+    text = _git(["-c", "core.quotepath=false", "diff", "--unified=0", "--no-color", "--no-renames",
+                 "%s..%s" % (base, head)], cwd=cwd)
     return parse_unified_zero(text)
+
+
+_C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+
+
+def unquote_path(path):
+    """git quotes unusual paths C-style ("b/caf\\303\\251.py"); return the plain path."""
+    if len(path) < 2 or not (path.startswith('"') and path.endswith('"')):
+        return path
+    body, out, i = path[1:-1], bytearray(), 0
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\" and i + 1 < len(body):
+            nxt = body[i + 1]
+            if nxt in "01234567" and re.match(r"[0-7]{3}", body[i + 1:i + 4]):
+                out.append(int(body[i + 1:i + 4], 8))
+                i += 4
+                continue
+            out.append(_C_ESCAPES.get(nxt, ord(nxt)))
+            i += 2
+            continue
+        out += ch.encode("utf-8")
+        i += 1
+    return out.decode("utf-8", "replace")
+
+
+def norm_path(path):
+    """Repo-relative, forward slashes, no leading ./ (how hunters may write a diff path)."""
+    if not isinstance(path, str):
+        return path
+    path = path.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    return path
 
 
 def parse_unified_zero(text):
@@ -106,14 +144,15 @@ def parse_unified_zero(text):
         if raw.startswith("diff --git "):
             in_header, current = True, None
         elif in_header and raw.startswith("+++ "):
-            path = raw[4:].strip()
+            path = unquote_path(raw[4:].rstrip("\t\r\n"))
             current = None if path == "/dev/null" else re.sub(r"^b/", "", path)
             if current is not None and current not in files:
                 files.append(current)
                 lines.setdefault(current, [])
         elif in_header and raw.startswith("--- "):
-            if raw[4:].strip() != "/dev/null":
-                old = re.sub(r"^a/", "", raw[4:].strip())
+            old = unquote_path(raw[4:].rstrip("\t\r\n"))
+            if old != "/dev/null":
+                old = re.sub(r"^a/", "", old)
                 if old not in files:
                     files.append(old)
                     lines.setdefault(old, [])
@@ -127,6 +166,13 @@ def parse_unified_zero(text):
                 if count > 0:
                     lines[current].append([start, start + count - 1])
     return files, lines
+
+
+def _is_ancestor(a, b, cwd=None):
+    proc = subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=cwd, capture_output=True, text=True)
+    if proc.returncode not in (0, 1):
+        raise TallyError("git merge-base --is-ancestor failed: %s" % proc.stderr.strip())
+    return proc.returncode == 0
 
 
 class Ledger:
@@ -172,6 +218,7 @@ class Ledger:
         if cap and self.rounds_since_replan() >= cap:
             raise TallyError("round cap (%s) reached: stop patching and rethink the approach, then record it "
                              "with `tally.py replan --note ...`" % cap, EXIT_ROUND_CAP)
+        pinned_to_previous = base is None
         if base is None:
             if not self.rounds:
                 raise TallyError("round 1 needs --base (merge-base with the base branch)")
@@ -179,6 +226,11 @@ class Ledger:
         if files is None:
             base = _git(["rev-parse", base + "^{commit}"], cwd=cwd).strip()
             head = _git(["rev-parse", (head or "HEAD") + "^{commit}"], cwd=cwd).strip()
+            if pinned_to_previous and base != head and not _is_ancestor(base, head, cwd):
+                raise TallyError(
+                    "the last reviewed head %s is not an ancestor of %s: history was rewritten (rebase or "
+                    "amend). Start this round with --base <merge-base with the target branch>; findings "
+                    "already answered still count as repeats" % (base[:12], head[:12]))
         elif head is None:
             raise TallyError("--head is required when the scope is injected")
         if base == head:
@@ -196,7 +248,7 @@ class Ledger:
         self.data["replans"].append({"after_round": len(self.rounds), "note": note, "at": _now()})
 
     def _in_scope(self, rnd, f):
-        path = f.get("file")
+        path = norm_path(f.get("file"))
         if path not in rnd["files"]:
             return False
         line = f.get("line")
@@ -210,7 +262,7 @@ class Ledger:
         panel = self.cfg.get("panel", {})
         min_votes = int(panel.get("min_votes", 2))
         suppressed = {s["fingerprint"] for s in self.data["suppress"]}
-        answered_before = {f["fingerprint"] for r in self.rounds[:-1] for f in r["findings"]
+        answered_before = {f["fingerprint"]: f for r in self.rounds[:-1] for f in r["findings"]
                            if f.get("response")}
         seen = {f["fingerprint"] for f in rnd["findings"]}
         caps = self.cfg.get("caps", {})
@@ -224,6 +276,7 @@ class Ledger:
             if raw.get("sev") not in SEVERITIES:
                 raise TallyError("finding without a valid sev (red|yellow|purple): %s" % raw.get("title"))
             f = {k: raw.get(k) for k in ("sev", "hunter", "file", "line", "title", "why", "suggestion")}
+            f["file"] = norm_path(f["file"])
             f["votes"] = int(raw.get("votes", 0))
             f["fingerprint"] = raw.get("fingerprint") or fingerprint(f)
             if f["fingerprint"] in seen:
@@ -235,9 +288,13 @@ class Ledger:
                 f["status"] = "out-of-scope"
             elif f["fingerprint"] in suppressed:
                 f["status"] = "suppressed"
-            elif f["fingerprint"] in answered_before:
+            elif (f["fingerprint"] in answered_before
+                  and answered_before[f["fingerprint"]]["response"]["kind"] != "fixed"):
                 f["status"] = "repeat"
             else:
+                if f["fingerprint"] in answered_before:
+                    # answered `fixed`, yet the panel confirms it again on this round's diff: the fix did not hold
+                    f["reopens"] = answered_before[f["fingerprint"]]["id"]
                 cap = caps.get(f["sev"])
                 if cap is not None and kept_by_sev[f["sev"]] >= cap:
                     f["status"] = "over-cap"
@@ -306,10 +363,12 @@ class Ledger:
                 req.append(name)
         return req
 
-    def summary(self):
+    def summary(self, head=None):
+        """head: the commit about to be handed over; a head other than the last reviewed one is unreviewed."""
         if not self.rounds:
             raise TallyError("no rounds recorded")
         last = self.rounds[-1]
+        head_unreviewed = head if head is not None and head != last["head"] else None
         required = self.required_gates()
         # Each round reviews only its own diff, so every round needs its own gates.
         missing, failed = [], []
@@ -329,7 +388,7 @@ class Ledger:
             for f in r["findings"]:
                 if f["status"] in ("open", "over-cap"):
                     counts[f["sev"]][f["status"]] += 1
-        converged = not (missing or failed or unanswered or red_wontfix)
+        converged = not (missing or failed or unanswered or red_wontfix or head_unreviewed)
         return {
             "rounds": len(self.rounds),
             "range": "%s..%s" % (self.rounds[0]["base"], last["head"]),
@@ -343,6 +402,7 @@ class Ledger:
             "counts": counts,
             "unanswered": unanswered,
             "red_wontfix": red_wontfix,
+            "head_unreviewed": head_unreviewed,
             "converged": converged,
             "exit": EXIT_MISSING_GATE if missing else (EXIT_OK if converged else EXIT_NOT_CONVERGED),
         }
@@ -369,6 +429,13 @@ def render_markdown(led, s):
                                   resp.get("note", ""))
             out.append("| %s | %s | %s:%s | %s | %s |" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "",
                                                        f["title"], rtext))
+    over = [f for r in led.rounds for f in r["findings"] if f["status"] == "over-cap"]
+    if over:
+        out += ["", "And %d more over the cap (recorded, not answered):" % len(over)]
+        out += ["- %s %s %s:%s %s" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "", f["title"])
+                for f in over]
+    if s.get("head_unreviewed"):
+        out += ["", "Head `%s` has commits after the last reviewed round." % s["head_unreviewed"][:12]]
     return "\n".join(out)
 
 
@@ -402,6 +469,7 @@ def build_parser():
     p.add_argument("--note", default="")
     p.add_argument("--round", type=int, help="round number (default: the current round)")
     p = sub.add_parser("summary")
+    p.add_argument("--head", help="commit being handed over (use HEAD); fails if it is not the last reviewed head")
     p.add_argument("--json", action="store_true")
     p.add_argument("--markdown", action="store_true")
     return ap
@@ -461,7 +529,8 @@ def main(argv=None):
             led.save()
             return EXIT_OK
         if args.cmd == "summary":
-            s = led.summary()
+            head = _git(["rev-parse", args.head + "^{commit}"]).strip() if args.head else None
+            s = led.summary(head)
             if args.json:
                 print(json.dumps(s, indent=2, ensure_ascii=False))
             elif args.markdown:
@@ -471,6 +540,8 @@ def main(argv=None):
                 for key in ("missing_gates", "failed_gates", "unanswered", "red_wontfix"):
                     if s[key]:
                         print("  %s: %s" % (key, ", ".join(s[key])))
+                if s["head_unreviewed"]:
+                    print("  head_unreviewed: %s (start another round)" % s["head_unreviewed"][:12])
             return s["exit"]
     except TallyError as exc:
         print("tally: %s" % exc, file=sys.stderr)

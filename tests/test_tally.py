@@ -121,7 +121,7 @@ class LedgerTest(unittest.TestCase):
                                      finding("yellow", "src/a.py", 4, "real")])
         fp = self.led.suppress("known false alarm", fid=first[0]["id"])
         self.assertEqual(self.led.find(first[0]["id"])["status"], "suppressed")
-        self.led.respond(first[1]["id"], "fixed", "guarded", sha="abc123")
+        self.led.respond(first[1]["id"], "deferred", "follow-up ABC-9")
         self.led.start_round(head="h2", files=["src/a.py"], lines={"src/a.py": [[1, 10]]})
         again = self.led.apply_caps([finding("yellow", "src/a.py", 3, "noisy"),
                                      finding("yellow", "src/a.py", 5, "real")])
