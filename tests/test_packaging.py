@@ -94,5 +94,24 @@ class NeutralityTest(unittest.TestCase):
                 self.assertIsNone(m, "%s/%s: %s" % (pkg, rel, m and m.group(0)))
 
 
+class DeployedScriptsTest(unittest.TestCase):
+    def test_running_a_script_leaves_no_bytecode_in_the_skill(self):
+        # skills are often committed in the consumer repo; a __pycache__ there is untracked work
+        # (and quality_stamp refuses a worktree with untracked files)
+        import shutil
+        import subprocess
+        import sys
+        dest = helpers.tempdir(self)
+        for pkg in PACKAGES:
+            shutil.copytree(os.path.join(helpers.PKGS, pkg), os.path.join(dest, pkg),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        for pkg in PACKAGES:
+            for script in glob.glob(os.path.join(dest, pkg, "scripts", "*.py")):
+                subprocess.run([sys.executable, script, "--help"], cwd=dest, env=env, capture_output=True)
+        left = glob.glob(os.path.join(dest, "**", "__pycache__"), recursive=True)
+        self.assertEqual(left, [])
+
+
 if __name__ == "__main__":
     unittest.main()

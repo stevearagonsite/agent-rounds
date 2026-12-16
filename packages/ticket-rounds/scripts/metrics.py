@@ -19,6 +19,8 @@ import os
 import statistics
 import sys
 
+sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import journal as journal_mod  # noqa: E402
 

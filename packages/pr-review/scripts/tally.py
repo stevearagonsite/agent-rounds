@@ -41,6 +41,8 @@ import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+
 SEVERITIES = ("red", "yellow", "purple")
 EMOJI = {"red": "🔴", "yellow": "🟡", "purple": "🟣"}
 RESPONSE_KINDS = ("fixed", "wontfix", "false-positive", "deferred")

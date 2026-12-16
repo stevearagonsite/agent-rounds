@@ -25,6 +25,8 @@ import json
 import os
 import subprocess
 import sys
+
+sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

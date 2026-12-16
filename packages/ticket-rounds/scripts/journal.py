@@ -36,6 +36,8 @@ import sqlite3
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+
 STATES = ("queued", "spec", "implementing", "reviewing", "ready", "merged", "closed", "blocked", "abandoned")
 TERMINAL = ("closed", "abandoned")
 ACTIVE = ("spec", "implementing", "reviewing")

@@ -25,6 +25,8 @@ import os
 import re
 import sys
 
+sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+
 CONTRACT = ("list_mine", "get", "set_state", "comment", "add_label", "link_pr", "attach")
 PKG_TRACKERS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references", "trackers")
 

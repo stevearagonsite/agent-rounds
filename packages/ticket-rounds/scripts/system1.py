@@ -30,6 +30,8 @@ import os
 import re
 import subprocess
 import sys
+
+sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
 import urllib.error
 import urllib.request
 
