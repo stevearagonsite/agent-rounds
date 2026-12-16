@@ -8,9 +8,16 @@ tracker and declares which ones it supports in its frontmatter:
 ```yaml
 ---
 adapter: <name>
-capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach]
+capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach, whoami]
+whoami_cmd: <one shell command that prints the user and fails on bad credentials>
 ---
 ```
+
+`whoami` is optional. With a `whoami_cmd`, preflight runs it (with `sh`, in
+the repo) and the queue does not start if it fails. An adapter that answers
+whoami only through a tool (no shell command) lists the capability without
+`whoami_cmd`: preflight reminds you to run it first. Without whoami at all,
+preflight warns and goes on.
 
 | operation | input | output / effect |
 |-----------|-------|-----------------|
@@ -21,6 +28,7 @@ capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach]
 | `add_label(key, label)` | key, label name | label added (created if the tracker allows) |
 | `link_pr(key, url)` | key, pull request url | the ticket shows the pull request |
 | `attach(key, path, title)` | key, local file, title | file attached to the ticket |
+| `whoami()` (optional) | — | the user the credentials belong to; preflight runs it |
 
 There is no `close`: closing is `set_state` to `tracker.states.done`. There is
 no `assign` and no `remove_label`: the queue only works tickets already

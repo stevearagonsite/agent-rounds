@@ -48,7 +48,7 @@ lint rejects them. Secrets are referenced by environment variable name
 | `review.round_cap` | rounds before a forced rethink |
 | `review.panel` | `voters`, `min_votes` |
 | `review.gates.<gate>` | `required`: `always`, `if_tsx`, `if_change`, `never`; optional `cmd` |
-| `review.bars.<bar>` | overrides of `caps`, `round_cap`, `gates` for a bar |
+| `review.bars.<bar>` | overrides of `caps`, `round_cap`, `gates` for a bar (future work, not in v1: review criteria per target branch, such as a rubric for promotions) |
 | `approval.<tier>` | `self`, `owner`, `human`, `owner+human` |
 | `owners.<area>` | `paths` (repo-relative globs) and `handles` |
 | `models.<role>` / `efforts.<role>` | per role (`implementer`, `planner`, `hunter`, `voter`); `null` model = harness default |

@@ -1,6 +1,7 @@
 ---
 adapter: github-issues
-capabilities: [list_mine, get, set_state, comment, add_label, link_pr]
+capabilities: [list_mine, get, set_state, comment, add_label, link_pr, whoami]
+whoami_cmd: gh api user --jq .login
 ---
 
 # GitHub Issues (gh CLI)
@@ -56,6 +57,9 @@ those with `gh issue list --assignee @me --state open --search "-label:status:<a
   it first with `gh label create` if missing).
 - **link_pr(key, url)** — put `Closes #N` in the pull request body; also
   `gh issue comment N --body "Pull request: <url>"`.
+
+- **whoami** — `whoami_cmd` in the frontmatter; preflight runs it and stops the
+  queue when it fails (expired or wrong credentials).
 
 ## Failures
 

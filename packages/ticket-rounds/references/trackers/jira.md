@@ -1,6 +1,7 @@
 ---
 adapter: jira
-capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach]
+capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach, whoami]
+whoami_cmd: curl -sS --fail-with-body -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H "Accept: application/json" "$JIRA_BASE_URL/rest/api/3/myself"
 ---
 
 # Jira (Cloud REST API v3)
@@ -70,6 +71,9 @@ error: report the transitions that exist.
 - **add_label(key, label)** — `jira "issue/KEY-1" -X PUT --data '{"update":{"labels":[{"add":"spec"}]}}'`.
 - **link_pr(key, url)** — `jira "issue/KEY-1/remotelink" -X POST --data '{"object":{"url":"<pr url>","title":"Pull request"}}'`.
 - **attach(key, path, title)** — `curl -sS --fail-with-body -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H "X-Atlassian-Token: no-check" -F "file=@<path>" "$JIRA_BASE_URL/rest/api/3/issue/KEY-1/attachments"`.
+
+- **whoami** — `whoami_cmd` in the frontmatter; preflight runs it and stops the
+  queue when it fails (expired or wrong credentials).
 
 ## Failures
 

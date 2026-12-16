@@ -1,6 +1,7 @@
 ---
 adapter: trello
-capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach]
+capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach, whoami]
+whoami_cmd: curl -sS --fail-with-body "https://api.trello.com/1/members/me?fields=username&key=$TRELLO_API_KEY&token=$TRELLO_TOKEN"
 ---
 
 # Trello (REST API)
@@ -54,6 +55,9 @@ asks for an alias). A board without a blocked list: `blocked: null`.
   `trello cards/<key>/idLabels "value=<label id>" -X POST`.
 - **link_pr(key, url)** — `trello cards/<key>/attachments "" -X POST --data-urlencode "url=<pr url>"`.
 - **attach(key, path, title)** — `trello cards/<key>/attachments "name=<title>" -X POST -F "file=@<path>"`.
+
+- **whoami** — `whoami_cmd` in the frontmatter; preflight runs it and stops the
+  queue when it fails (expired or wrong credentials).
 
 ## Failures
 

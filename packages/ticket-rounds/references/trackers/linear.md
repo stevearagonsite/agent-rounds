@@ -1,6 +1,7 @@
 ---
 adapter: linear
-capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach]
+capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach, whoami]
+whoami_cmd: curl -sS --fail-with-body https://api.linear.app/graphql -H "Content-Type: application/json" -H "Authorization: $LINEAR_API_KEY" --data '{"query":"{ viewer { id name } }"}'
 ---
 
 # Linear
@@ -72,6 +73,9 @@ GraphQL variable inside that file. Lists are paginated (`first`, `after`,
   code host integration is on.
 - **attach(key, path, title)** — `fileUpload` returns an upload URL;
   `PUT` the file there, then `attachmentCreate(input:{issueId, url, title})`.
+
+- **whoami** — `whoami_cmd` in the frontmatter; preflight runs it and stops the
+  queue when it fails (expired or wrong credentials).
 
 ## Failures
 

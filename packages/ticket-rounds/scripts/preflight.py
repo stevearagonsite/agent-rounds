@@ -4,6 +4,7 @@
 Blocking checks (any failure exits 1 and the queue does not start):
   settings     merged settings pass the JSON Schema, the lint and the semantic checks
   tracker      the configured adapter exists and has a valid frontmatter
+  tracker-auth the adapter's `whoami_cmd` answers (only when the adapter has one)
   spec-plan    the sibling spec-plan skill is installed; its schema is installed
                into the repo when missing (never overwritten)
   spec-check   spec-plan's spec_check.py passes with spec.min_cli_version
@@ -75,6 +76,28 @@ def code_host(repo):
     return True, "gh logged in to %s" % host
 
 
+def whoami(repo, info, add, warnings):
+    """Run the adapter's whoami_cmd; without one, warn and go on."""
+    if info.get("whoami_cmd"):
+        try:
+            proc = subprocess.run(["sh", "-c", info["whoami_cmd"]], cwd=repo, capture_output=True, text=True,
+                                  timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            add("tracker-auth", False, "whoami could not run: %s" % exc)
+            return
+        lines = (proc.stdout.strip() or proc.stderr.strip()).splitlines()
+        if proc.returncode == 0:
+            add("tracker-auth", True, "whoami: %s" % (lines[0][:120] if lines else "ok"))
+        else:
+            tail = (proc.stderr.strip() or proc.stdout.strip()).splitlines()[-2:]
+            add("tracker-auth", False, "whoami exited %d: %s; check the adapter's credentials"
+                % (proc.returncode, " | ".join(tail) or "no output"))
+    elif "whoami" in info["capabilities"]:
+        warnings.append("run the adapter's whoami before the queue starts (it has no shell command to run here)")
+    else:
+        warnings.append("tracker adapter has no whoami: credentials are only checked when the first call fails")
+
+
 def ignore_warnings(repo, ext_rel):
     def ignored(path):
         proc = subprocess.run(["git", "check-ignore", "-q", "--no-index", path], cwd=repo, capture_output=True)
@@ -117,6 +140,7 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
             if info["missing"]:
                 warnings.append("tracker adapter lacks %s; those steps go to the report as manual commands"
                                 % ", ".join(info["missing"]))
+            whoami(repo, info, add, warnings)
         except (tracker_check.AdapterError, OSError) as exc:
             add("tracker", False, str(exc))
     else:

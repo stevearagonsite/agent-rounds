@@ -125,9 +125,16 @@ class PreflightTest(unittest.TestCase):
             shutil.copytree(src, os.path.join(skills, name), ignore=shutil.ignore_patterns("__pycache__"))
         self.skills = skills
         self.fake = os.path.join(helpers.FAKE_BIN, "openspec")
+        bindir = helpers.tempdir(self)  # never reach GitHub from a test: `gh api user` is the adapter's whoami
+        with open(os.path.join(bindir, "gh"), "w") as fh:
+            fh.write("#!/bin/sh\n[ \"$1 $2\" = \"api user\" ] && echo dev && exit 0\nexit 1\n")
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.path = bindir + os.pathsep + os.environ["PATH"]
 
     def run_pf(self):
-        return preflight.run(self.repo, "/nonexistent/config.json", self.skills, self.fake)
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"PATH": self.path}):
+            return preflight.run(self.repo, "/nonexistent/config.json", self.skills, self.fake)
 
     def test_blocks_without_adapter_then_passes(self):
         res = self.run_pf()

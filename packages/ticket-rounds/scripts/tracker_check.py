@@ -27,7 +27,8 @@ import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
 
-CONTRACT = ("list_mine", "get", "set_state", "comment", "add_label", "link_pr", "attach")
+CONTRACT = ("list_mine", "get", "set_state", "comment", "add_label", "link_pr", "attach", "whoami")
+OPTIONAL = ("whoami",)  # not reported as a manual step when missing; preflight warns instead
 PKG_TRACKERS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references", "trackers")
 
 
@@ -47,6 +48,8 @@ def frontmatter(text):
             raise AdapterError("bad frontmatter line: %s" % line)
         key, value = line.split(":", 1)
         value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
         if value.startswith("[") and value.endswith("]"):
             value = [v.strip().strip("'\"") for v in value[1:-1].split(",") if v.strip()]
         out[key.strip()] = value
@@ -78,8 +81,12 @@ def inspect(name, extensions_dir=None):
     unknown = [c for c in caps if c not in CONTRACT]
     if unknown:
         raise AdapterError("%s: unknown capabilities %s" % (path, unknown))
+    cmd = fm.get("whoami_cmd")
+    if cmd is not None and not isinstance(cmd, str):
+        raise AdapterError("%s: whoami_cmd must be one shell command" % path)
     return {"adapter": name, "path": path, "capabilities": [c for c in CONTRACT if c in caps],
-            "missing": [c for c in CONTRACT if c not in caps]}
+            "missing": [c for c in CONTRACT if c not in caps and c not in OPTIONAL],
+            "whoami_cmd": cmd or None}
 
 
 def main(argv=None):

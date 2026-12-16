@@ -8,7 +8,7 @@ what the core turns into a manual step in the report.
 import itertools
 import os
 
-CONTRACT = ("list_mine", "get", "set_state", "comment", "add_label", "link_pr", "attach")
+CONTRACT = ("list_mine", "get", "set_state", "comment", "add_label", "link_pr", "attach", "whoami")
 
 
 class Unsupported(Exception):
@@ -82,6 +82,10 @@ class FakeTracker:
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
         self._ticket(key)["attachments"].append({"name": title, "url": "tracker://file/%s" % os.path.basename(path)})
+
+    def whoami(self):
+        self._need("whoami")
+        return {"user": self.me}
 
     def snapshot(self, keys=None):
         """The {"KEY": {"state": ...}} shape journal.py resume --reconcile reads."""

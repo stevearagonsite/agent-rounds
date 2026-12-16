@@ -72,7 +72,8 @@ class PreflightRepoTest(unittest.TestCase):
         self.gh_dir = helpers.tempdir(self)
         gh = os.path.join(self.gh_dir, "gh")
         with open(gh, "w") as fh:
-            fh.write("#!/bin/sh\n[ \"$1 $2\" = \"auth status\" ] && exit 0\nexit 1\n")
+            fh.write("#!/bin/sh\n[ \"$1 $2\" = \"auth status\" ] && exit 0\n"
+                     "[ \"$1 $2\" = \"api user\" ] && echo dev && exit 0\nexit 1\n")
         os.chmod(gh, os.stat(gh).st_mode | stat.S_IEXEC)
 
     def run_pf(self):

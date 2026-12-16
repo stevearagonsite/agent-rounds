@@ -1,6 +1,7 @@
 ---
 adapter: template
 capabilities: []
+# whoami_cmd: <one shell command that prints the current user; optional>
 ---
 
 # Tracker adapter template
@@ -52,6 +53,10 @@ The write itself; run `settings.py move` first (contract, States).
 ### link_pr(key, url)
 
 ### attach(key, path, title)
+
+### whoami() (optional)
+The shell command in `whoami_cmd`, or the tool to call before the queue
+starts. It prints the user and fails on bad credentials.
 
 ## Failures
 
