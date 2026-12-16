@@ -10,7 +10,7 @@
       "done": "Done",
       "blocked": "Blocked"
     },
-    "labels": { "needs_human": "needs-human", "spec_change": "spec" },
+    "labels": { "needs_human": "needs-human", "spec_change": "spec", "blocked": "blocked" },
     "refs": {}
   },
   "spec": {

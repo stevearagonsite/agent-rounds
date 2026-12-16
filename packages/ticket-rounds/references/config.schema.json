@@ -61,7 +61,11 @@
             "in_progress": { "type": "string", "minLength": 1 },
             "in_review": { "type": "string", "minLength": 1 },
             "done": { "type": "string", "minLength": 1 },
-            "blocked": { "type": "string", "minLength": 1 }
+            "blocked": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }] },
+            "aliases": {
+              "type": "object",
+              "additionalProperties": { "enum": ["ready", "in_progress", "in_review", "done", "blocked"] }
+            }
           }
         },
         "labels": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },

@@ -184,11 +184,12 @@ class Journal:
             if t["state"] == "blocked" and t.get("blocked_reason"):
                 item["next"] = "blocked: %s" % t["blocked_reason"]
             if reconcile:
-                self._reconcile(t, item, tracker, prs_by_branch, prs is not None, done_state, apply)
+                self._reconcile(t, item, tracker, prs_by_branch, prs is not None, done_state, apply,
+                                states_cfg.get("aliases"))
             plan.append(item)
         return plan
 
-    def _reconcile(self, t, item, tracker, prs_by_branch, have_prs, done_state, apply):
+    def _reconcile(self, t, item, tracker, prs_by_branch, have_prs, done_state, apply, aliases=None):
         key, state = t["key"], t["state"]
         if state in ACTIVE and t.get("worktree") and not os.path.isdir(t["worktree"]):
             item["drift"].append("worktree missing on disk; recreate it from branch %s" % t.get("branch"))
@@ -224,7 +225,8 @@ class Journal:
             remote = tracker.get(key)
             if remote is None:
                 item["drift"].append("ticket not found in the tracker snapshot")
-            elif done_state and remote.get("state") == done_state:
+            elif done_state and (remote.get("state") == done_state
+                                 or (aliases or {}).get(remote.get("state")) == "done"):
                 if state == "merged":
                     updates["state"] = "closed"
                     item["next"] = "archive the OpenSpec change if this was the last phase"

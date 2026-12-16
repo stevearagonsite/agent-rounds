@@ -22,6 +22,10 @@ Usage:
                                        tally.py --config
   settings.py needs-change --tier T --lane L
                                        exit 0 when the ticket needs an OpenSpec change, 1 when not
+  settings.py move --from "<tracker state>" --to in_progress|in_review|done|blocked
+                                       may the core move a ticket now? exit 0 move (prints the
+                                       tracker state to set), 3 skip (already there or past it),
+                                       4 add a label instead (no blocked state), 1 unknown state
   settings.py branch --key K [--lane L] (--title-file F | --title T)
                                        branch name from tracker.branch_pattern; the key must match
                                        tracker.key_pattern, the slug is [a-z0-9-] only
@@ -225,6 +229,46 @@ def requires_change(cfg, tier, lane):
     return lane in spec.get("change_lanes", [])
 
 
+STAGES = ("ready", "in_progress", "in_review", "done")
+RANK = {name: i for i, name in enumerate(STAGES)}
+
+
+def stage_of(cfg, name):
+    """Logical stage of a tracker state name (tracker.states, then tracker.states.aliases), or None."""
+    states = cfg["tracker"]["states"]
+    if name in (states.get("ready") or []):
+        return "ready"
+    for logical in ("in_progress", "in_review", "done", "blocked"):
+        if states.get(logical) and states[logical] == name:
+            return logical
+    return (states.get("aliases") or {}).get(name)
+
+
+def move_decision(cfg, current, target):
+    """(action, value): ("move", state) | ("skip", reason) | ("label", label) | ("unknown", reason).
+
+    Forward means ready < in_progress < in_review < done. `blocked` is reachable from any stage but done,
+    and a blocked ticket may go on to any later stage. Nothing ever goes back to ready."""
+    if target not in STAGES + ("blocked",):
+        raise SettingsError("unknown target '%s'" % target)
+    states = cfg["tracker"]["states"]
+    if target == "blocked" and not states.get("blocked"):
+        return "label", cfg["tracker"].get("labels", {}).get("blocked", "blocked")
+    cur = stage_of(cfg, current)
+    if cur is None:
+        return "unknown", ("tracker state '%s' is not in tracker.states nor tracker.states.aliases; add it to "
+                           "aliases with the stage it belongs to" % current)
+    if target == "ready" or cur == target:
+        return "skip", "already %s (%s)" % (cur, current)
+    if cur == "done":
+        return "skip", "already done (%s)" % current
+    if target == "blocked" or cur == "blocked":
+        return "move", states[target]
+    if RANK[cur] > RANK[target]:
+        return "skip", "already past %s (%s)" % (target, current)
+    return "move", states[target]
+
+
 def slug(title, limit=40):
     import unicodedata
     text = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode("ascii").lower()
@@ -263,6 +307,9 @@ def main(argv=None):
     p = sub.add_parser("needs-change")
     p.add_argument("--tier", required=True, choices=["low", "medium", "high"])
     p.add_argument("--lane", default="")
+    p = sub.add_parser("move")
+    p.add_argument("--from", dest="current", required=True, help="the ticket's state in the tracker now")
+    p.add_argument("--to", dest="target", required=True, choices=STAGES[1:] + ("blocked",))
     p = sub.add_parser("branch")
     p.add_argument("--key", required=True)
     p.add_argument("--lane", default="")
@@ -292,6 +339,11 @@ def main(argv=None):
             needed = requires_change(cfg, args.tier, args.lane)
             print("true" if needed else "false")
             return 0 if needed else 1
+        elif args.cmd == "move":
+            action, value = move_decision(cfg, args.current, args.target)
+            key = {"move": "state", "label": "label"}.get(action, "reason")
+            print(json.dumps({"action": action, key: value}, ensure_ascii=False))
+            return {"move": 0, "skip": 3, "label": 4}.get(action, 1)
         elif args.cmd == "branch":
             if args.title_file:
                 with (sys.stdin if args.title_file == "-" else open(args.title_file, encoding="utf-8")) as fh:

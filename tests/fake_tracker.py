@@ -24,9 +24,10 @@ class FakeTracker:
         self._ids = itertools.count(1)
 
     # -- test setup ---------------------------------------------------------
-    def seed(self, key, title, state="Todo", assignee=None, labels=(), description=""):
+    def seed(self, key, title, state="Todo", assignee=None, labels=(), description="", assignees=None):
+        assignees = list(assignees or [assignee or self.me])
         self.tickets[key] = {"key": key, "title": title, "description": description, "state": state,
-                             "assignee": assignee or self.me, "labels": list(labels),
+                             "assignee": assignees[0], "assignees": assignees, "labels": list(labels),
                              "url": "tracker://ticket/%s" % key, "comments": [], "attachments": [], "prs": []}
 
     def _need(self, op):
@@ -42,7 +43,7 @@ class FakeTracker:
     def list_mine(self, states):
         self._need("list_mine")
         return [{k: t[k] for k in ("key", "title", "state", "labels", "url")}
-                for t in self.tickets.values() if t["assignee"] == self.me and t["state"] in states]
+                for t in self.tickets.values() if self.me in t["assignees"] and t["state"] in states]
 
     def get(self, key):
         self._need("get")
