@@ -19,7 +19,7 @@
       "additionalProperties": false,
       "required": ["required"],
       "properties": {
-        "required": { "enum": ["always", "if_tsx", "if_change", "never"] },
+        "required": { "enum": ["always", "if_tsx", "if_change", "if_ticket", "never"] },
         "cmd": { "type": "string", "minLength": 1 }
       }
     },

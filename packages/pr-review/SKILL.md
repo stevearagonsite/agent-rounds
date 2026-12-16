@@ -60,6 +60,10 @@ its merged settings here). The ledger keeps it for the later calls.
    - `security-review` always; only findings on diff lines count.
    - `react-doctor` only when the review range touches `.tsx` files.
    - `spec` when the branch carries an OpenSpec change.
+   - `ticket-spec` when the caller passed the ticket (`rounds start
+     --ticket-file <file>`) and there is no OpenSpec change: missing, extra
+     or wrong against the ticket. Without a ticket file it is skipped, and
+     the summary says so.
 4. **Panel.** First merge duplicates (same class, same file, lines within
    3): `python3 <skills>/pr-review/scripts/tally.py merge --in .pr-review/raw.json --out .pr-review/candidates.json`.
    Then every candidate goes to 3 independent voters

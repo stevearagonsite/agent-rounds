@@ -7,7 +7,8 @@
     "gates": {
       "security-review": { "required": "always" },
       "react-doctor": { "required": "if_tsx", "cmd": "npx -y react-doctor@0.9.23 --no-telemetry" },
-      "spec": { "required": "if_change" }
+      "spec": { "required": "if_change" },
+      "ticket-spec": { "required": "if_ticket" }
     }
   }
 }

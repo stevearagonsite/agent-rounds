@@ -7,7 +7,10 @@ responses, the gates and the suppress list.
 
 Commands
   rounds [list]                       show the rounds
-  rounds start [--base SHA] [--head SHA] [--change NAME]
+  rounds start [--base SHA] [--head SHA] [--change NAME] [--ticket-file FILE]
+                                      --ticket-file: the ticket's text (JSON or text), passed by
+                                      ticket-rounds; the ticket-spec gate compares the diff with it
+                                      when there is no OpenSpec change
                                       open a round pinned to base..head. Round 1
                                       needs --base; later rounds start at the
                                       previous head, so only the new diff is
@@ -312,7 +315,7 @@ class Ledger:
         return len([r for r in self.rounds if r["n"] > last])
 
     # -- commands -----------------------------------------------------
-    def start_round(self, base=None, head=None, change=None, files=None, lines=None, cwd=None):
+    def start_round(self, base=None, head=None, change=None, files=None, lines=None, cwd=None, ticket_file=None):
         cap = self.cfg.get("round_cap")
         if cap and self.rounds_since_replan() >= cap:
             raise TallyError("round cap (%s) reached: stop patching and rethink the approach, then record it "
@@ -334,12 +337,20 @@ class Ledger:
             raise TallyError("--head is required when the scope is injected")
         if base == head:
             raise TallyError("nothing new to review: %s is already the last reviewed head" % head[:12])
+        ticket = self.rounds[-1].get("ticket") if self.rounds else None
+        if ticket_file:
+            try:
+                with open(ticket_file, "rb") as fh:  # read as data: hashed, never interpreted
+                    digest = hashlib.sha256(fh.read()).hexdigest()[:16]
+            except OSError as exc:
+                raise TallyError("cannot read the ticket file: %s" % exc)
+            ticket = {"path": ticket_file, "sha": digest}
         if files is None:
             files, lines = diff_scope(base, head, cwd=cwd)
         prev_change = self.rounds[-1].get("change") if self.rounds else None
         rnd = {"n": len(self.rounds) + 1, "base": base, "head": head, "started": _now(),
                "change": change or prev_change, "files": files, "lines": lines or {},
-               "gates": {}, "findings": []}
+               "ticket": ticket, "gates": {}, "findings": []}
         self.rounds.append(rnd)
         return rnd
 
@@ -517,10 +528,12 @@ class Ledger:
         rounds = [rnd] if rnd is not None else self.rounds
         has_tsx = any(p.endswith(".tsx") for r in rounds for p in r["files"])
         has_change = any(r.get("change") for r in rounds)
+        has_ticket = any(r.get("ticket") and not r.get("change") for r in rounds)
         req = []
         for name, spec in sorted(self.cfg.get("gates", {}).items()):
             when = spec.get("required", "always") if isinstance(spec, dict) else spec
-            if when == "always" or (when == "if_tsx" and has_tsx) or (when == "if_change" and has_change):
+            if when == "always" or (when == "if_tsx" and has_tsx) or (when == "if_change" and has_change) \
+                    or (when == "if_ticket" and has_ticket):
                 req.append(name)
         return req
 
@@ -551,6 +564,12 @@ class Ledger:
             for f in r["findings"]:
                 if f["status"] in ("open", "over-cap"):
                     counts[f["sev"]][f["status"]] += 1
+        if last.get("change"):
+            ticket_check = "covered by the spec gate (OpenSpec change %s)" % last["change"]
+        elif last.get("ticket"):
+            ticket_check = "required: ticket-spec gate against %s" % last["ticket"]["path"]
+        else:
+            ticket_check = "skipped: no ticket file (pr-review ran without ticket-rounds)"
         over_cap_pending = [f["id"] for r in self.rounds for f in r["findings"]
                             if f["status"] == "over-cap" and not f.get("response")]
         converged = not (missing or failed or unanswered or red_wontfix or red_deferred or head_unreviewed
@@ -571,6 +590,7 @@ class Ledger:
             "red_wontfix": red_wontfix,
             "red_deferred": red_deferred,
             "head_unreviewed": head_unreviewed,
+            "ticket_check": ticket_check,
             "over_cap_pending": over_cap_pending,
             "converged": converged,
             "exit": EXIT_MISSING_GATE if missing else (EXIT_OK if converged else EXIT_NOT_CONVERGED),
@@ -609,6 +629,7 @@ def render_markdown(led, s):
     serial = [str(r["n"]) for r in led.rounds if r.get("panel") == "sequential"]
     if serial:
         out += ["", "The panel ran sequentially (one agent voting three times) in round(s) %s." % ", ".join(serial)]
+    out += ["", "Ticket check: %s." % s.get("ticket_check")]
     over = [f for r in led.rounds for f in r["findings"] if f["status"] == "over-cap" and not f.get("response")]
     if over:
         out += ["", "And %d more over the cap, pending: they take the next round's free slots "
@@ -630,6 +651,7 @@ def build_parser():
     rp.add_argument("--base")
     rp.add_argument("--head")
     rp.add_argument("--change")
+    rp.add_argument("--ticket-file", help="the ticket's text, read as data")
     rp.add_argument("--scope-json", help="inject {files, lines} instead of asking git (tests, non-git sources)")
     p = sub.add_parser("replan")
     p.add_argument("--note", required=True)
@@ -687,7 +709,7 @@ def main(argv=None):
                     with open(args.scope_json, encoding="utf-8") as fh:
                         scope = json.load(fh)
                     files, lines = scope["files"], scope.get("lines", {})
-                rnd = led.start_round(args.base, args.head, args.change, files, lines)
+                rnd = led.start_round(args.base, args.head, args.change, files, lines, ticket_file=args.ticket_file)
                 led.save()
                 print("round %d: %s..%s (%d files)" % (rnd["n"], rnd["base"][:12], rnd["head"][:12],
                                                        len(rnd["files"])))
