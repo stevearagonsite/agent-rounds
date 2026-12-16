@@ -175,8 +175,13 @@ class Ledger:
             if not self.rounds:
                 raise TallyError("round 1 needs --base (merge-base with the base branch)")
             base = self.rounds[-1]["head"]
-        if head is None:
-            head = _git(["rev-parse", "HEAD"], cwd=cwd).strip()
+        if files is None:
+            base = _git(["rev-parse", base + "^{commit}"], cwd=cwd).strip()
+            head = _git(["rev-parse", (head or "HEAD") + "^{commit}"], cwd=cwd).strip()
+        elif head is None:
+            raise TallyError("--head is required when the scope is injected")
+        if base == head:
+            raise TallyError("nothing new to review: %s is already the last reviewed head" % head[:12])
         if files is None:
             files, lines = diff_scope(base, head, cwd=cwd)
         prev_change = self.rounds[-1].get("change") if self.rounds else None
@@ -453,6 +458,9 @@ def main(argv=None):
     except TallyError as exc:
         print("tally: %s" % exc, file=sys.stderr)
         return exc.code
+    except (OSError, ValueError) as exc:
+        print("tally: cannot read input: %s" % exc, file=sys.stderr)
+        return EXIT_USAGE
     return EXIT_USAGE
 
 

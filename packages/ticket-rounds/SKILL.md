@@ -58,9 +58,10 @@ Follow [references/workflow.md](references/workflow.md). In short:
    `tally.py summary` exits 0. Hitting the round cap means rethink, not
    patch.
 7. **Stamp.** `quality_stamp.py stamp --review-summary s.json --run tests="<cmd>"
-   [--run smoke="<qa.smoke_cmd>"]` on the head commit.
-8. **Pull request.** Only when `openspec validate --all --strict` is green
-   and `quality_stamp.py verify --require tests` passes. Open it, then
+   --run openspec="openspec validate --all --strict" [--run smoke="<qa.smoke_cmd>"]`
+   on the head commit.
+8. **Pull request.** Only when
+   `quality_stamp.py verify --require tests --require openspec` passes. Open it, then
    `link_pr`, `set_state(in_review)`, comment the review summary on the
    ticket, `notify.py --event ready_for_human`.
 9. **Approval** per tier (`approval.<tier>`): `self`, `owner`, `human`,

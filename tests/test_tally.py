@@ -58,6 +58,21 @@ class LedgerTest(unittest.TestCase):
         rnd = self.led.start_round(head="h2", files=[], lines={})
         self.assertEqual((rnd["n"], rnd["base"], rnd["head"]), (2, "h1", "h2"))
 
+    def test_empty_range_is_refused(self):
+        self.start("base", "h1")
+        with self.assertRaises(tally.TallyError) as ctx:
+            self.led.start_round(head="h1", files=[], lines={})
+        self.assertIn("nothing new to review", str(ctx.exception))
+        self.assertEqual(len(self.led.rounds), 1, "a refused round does not count toward the cap")
+
+    def test_bad_input_file_is_a_clean_error(self):
+        self.start()
+        self.led.save()
+        with helpers.quiet() as (_, err):
+            code = tally.main(["--ledger", self.path, "caps", "--in", os.path.join(self.dir, "missing.json")])
+        self.assertEqual(code, tally.EXIT_USAGE)
+        self.assertIn("cannot read input", err.getvalue())
+
     def test_first_round_needs_base(self):
         with self.assertRaises(tally.TallyError):
             self.led.start_round(head="h1", files=[], lines={})
@@ -182,8 +197,11 @@ class GitScopeTest(unittest.TestCase):
         base = helpers.commit(repo, {"a.py": "one\ntwo\n"})
         head = helpers.commit(repo, {"a.py": "one\nTWO\nthree\n", "b.tsx": "x\n"})
         led = tally.Ledger(os.path.join(repo, ".pr-review", "main.json"))
-        rnd = led.start_round(base, head, cwd=repo)
+        rnd = led.start_round(base[:7], "HEAD", cwd=repo)
+        self.assertEqual((rnd["base"], rnd["head"]), (base, head), "range is pinned to full SHAs")
         self.assertEqual(sorted(rnd["files"]), ["a.py", "b.tsx"])
+        with self.assertRaises(tally.TallyError):
+            led.start_round(cwd=repo)
         self.assertEqual(rnd["lines"]["a.py"], [[2, 3]])
 
 

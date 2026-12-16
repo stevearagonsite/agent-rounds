@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """quality_stamp: proof that a commit passed review and checks.
 
-A stamp is <repo>/.ticket-rounds/stamps/<sha>.json. It is written only from
+A stamp is <main checkout>/.ticket-rounds/stamps/<sha>.json (shared by all
+worktrees). It is written only from
 evidence: the pr-review tally summary for that head and commands this
 script runs itself. A pull request opens only when `verify` passes for the
 commit being pushed.
@@ -26,6 +27,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from journal import shared_root  # noqa: E402
+
 
 class StampError(Exception):
     pass
@@ -39,7 +43,8 @@ def git(args, cwd):
 
 
 def stamps_dir(repo):
-    return os.path.join(repo, ".ticket-rounds", "stamps")
+    """Stamps are shared by every worktree, like the journal."""
+    return os.path.join(shared_root(repo), ".ticket-rounds", "stamps")
 
 
 def run_check(name, cmd, cwd):
@@ -54,7 +59,9 @@ def stamp(repo, rev, review_summary, runs):
     sha = git(["rev-parse", rev + "^{commit}"], repo)
     tree = git(["rev-parse", sha + "^{tree}"], repo)
     reasons = []
-    if review_summary.get("head") and git(["rev-parse", review_summary["head"] + "^{commit}"], repo) != sha:
+    if not review_summary.get("head"):
+        reasons.append("review summary has no head commit")
+    elif git(["rev-parse", review_summary["head"] + "^{commit}"], repo) != sha:
         reasons.append("review summary is for %s, not %s" % (review_summary["head"][:12], sha[:12]))
     if not review_summary.get("converged"):
         reasons.append("review did not converge")

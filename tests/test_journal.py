@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import unittest
 
 import helpers
@@ -53,6 +54,23 @@ class JournalTest(unittest.TestCase):
         plan = {p["key"]: p for p in self.j.resume()}
         self.assertEqual(set(plan), {"A-1", "A-2"})
         self.assertIn("needs a product decision", plan["A-2"]["next"])
+
+
+class SharedRootTest(unittest.TestCase):
+    def test_worktrees_share_the_journal(self):
+        repo = helpers.git_repo(self)
+        helpers.commit(repo, {"a.txt": "a\n"})
+        wt = os.path.join(helpers.tempdir(self), "wt")
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "feature/x", wt], cwd=repo, check=True)
+        self.assertEqual(os.path.realpath(journal.default_path(wt)), os.path.realpath(journal.default_path(repo)))
+        self.assertEqual(os.path.realpath(journal.shared_root(wt)), os.path.realpath(repo))
+        sub_dir = os.path.join(repo, "nested")
+        os.makedirs(sub_dir)
+        self.assertEqual(os.path.realpath(journal.shared_root(sub_dir)), os.path.realpath(repo))
+
+    def test_outside_git(self):
+        d = helpers.tempdir(self)
+        self.assertEqual(journal.shared_root(d), os.path.abspath(d))
 
 
 class ReconcileTest(unittest.TestCase):

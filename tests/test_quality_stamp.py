@@ -31,6 +31,20 @@ class StampTest(unittest.TestCase):
         self.assertIn("tests exited 3", data["reasons"])
         self.assertFalse(qs.verify(self.repo)["ok"])
 
+    def test_summary_without_head(self):
+        summary = self.summary()
+        del summary["head"]
+        data = qs.stamp(self.repo, "HEAD", summary, [])
+        self.assertFalse(data["ok"])
+        self.assertIn("review summary has no head commit", data["reasons"])
+
+    def test_stamp_from_worktree_is_seen_from_main_checkout(self):
+        wt = os.path.join(helpers.tempdir(self), "wt")
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "feature/y", wt], cwd=self.repo, check=True)
+        sha = helpers.commit(wt, {"feature.py": "x = 1\n"})
+        qs.stamp(wt, "HEAD", self.summary(head=sha), [("tests", "true")])
+        self.assertTrue(qs.verify(self.repo, rev=sha, require=["tests"])["ok"])
+
     def test_summary_for_another_commit(self):
         other = helpers.commit(self.repo, {"app.py": "print('bye')\n"})
         data = qs.stamp(self.repo, other, self.summary(head=self.sha), [])

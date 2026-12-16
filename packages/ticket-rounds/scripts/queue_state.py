@@ -73,7 +73,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     repo = args.repo or settings_mod.repo_root()
     cfg = settings_mod.load(repo, args.user_config)
-    j = journal_mod.Journal(args.db or os.path.join(repo, ".ticket-rounds", "journal.sqlite"))
+    j = journal_mod.Journal(args.db or journal_mod.default_path(repo))
     try:
         state = compute(j.list(), cfg["queue"], free_disk_pct(repo), args.need_stack)
     finally:

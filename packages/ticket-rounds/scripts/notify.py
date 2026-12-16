@@ -54,8 +54,11 @@ def send(cfg, event, tier, key, message, env=None, opener=None):
         return {"sent": 200 <= status < 300, "adapter": adapter, "status": status}
     if adapter == "command":
         child_env = dict(env, TR_EVENT=event, TR_KEY=key or "", TR_TIER=tier)
-        proc = subprocess.run(["sh", "-c", cfg["command"]], input=message, text=True, capture_output=True,
-                              env=child_env, timeout=30)
+        try:
+            proc = subprocess.run(["sh", "-c", cfg["command"]], input=message, text=True, capture_output=True,
+                                  env=child_env, timeout=30)
+        except subprocess.TimeoutExpired:
+            return {"sent": False, "adapter": adapter, "error": "command timed out after 30s"}
         return {"sent": proc.returncode == 0, "adapter": adapter, "exit": proc.returncode}
     return {"sent": False, "adapter": adapter, "error": "unknown adapter"}
 

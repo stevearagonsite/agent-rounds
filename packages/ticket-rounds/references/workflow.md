@@ -93,22 +93,24 @@ When required:
 
 ```sh
 python3 scripts/quality_stamp.py stamp --review-summary summary.json \
-  --run tests="<project test command>" [--run smoke="<qa.smoke_cmd>"]
+  --run tests="<project test command>" \
+  --run openspec="openspec validate --all --strict" \
+  [--run smoke="<qa.smoke_cmd>"]
 ```
 
 Any later commit invalidates it; review the new commits and stamp again.
 
 ## 8. Pull request
 
-1. `openspec validate --all --strict` green.
-2. `python3 scripts/quality_stamp.py verify --require tests` exit 0.
-3. Push the branch, open the pull request against the base branch. Body:
+1. `python3 scripts/quality_stamp.py verify --require tests --require openspec`
+   exit 0 (the stamp ran `openspec validate --all --strict` on this commit).
+2. Push the branch, open the pull request against the base branch. Body:
    ticket link, change name, `tally.py summary --markdown`.
-4. `link_pr`, `set_state(states.in_review)`, `comment` with the summary in
+3. `link_pr`, `set_state(states.in_review)`, `comment` with the summary in
    the tracker language, `attach` QA evidence when `qa.evidence.adapter`
    says so.
-5. `J set KEY state=ready pr_number=N pr_state=OPEN head_sha=<sha>`.
-6. `scripts/notify.py --event ready_for_human --tier T --key KEY --message "..."`.
+4. `J set KEY state=ready pr_number=N pr_state=OPEN head_sha=<sha>`.
+5. `scripts/notify.py --event ready_for_human --tier T --key KEY --message "..."`.
 
 ## 9. Approval
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """journal: resumable log of a ticket queue (SQLite, stdlib only).
 
-The journal lives at <repo>/.ticket-rounds/journal.sqlite (keep it out of
-git). It records each ticket's lifecycle and an append-only event log, so an
+The journal lives at <main checkout>/.ticket-rounds/journal.sqlite (keep it
+out of git); every worktree of the repo resolves to the same file. It records each ticket's lifecycle and an append-only event log, so an
 interrupted session can pick up where it stopped.
 
 Lifecycle: queued -> spec -> implementing -> reviewing -> ready -> merged -> closed
@@ -76,13 +76,28 @@ def now():
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
 
 
-def default_path():
-    try:
-        root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+def shared_root(cwd=None):
+    """Root of the main checkout, the same from every worktree of the repo.
+
+    The queue state (journal, stamps) must be shared: subagents work in
+    their own worktrees while the queue reads from the main checkout.
+    """
+    cwd = cwd or os.getcwd()
+
+    def rev_parse(*args):
+        return subprocess.run(["git", "rev-parse"] + list(args), cwd=cwd, capture_output=True, text=True,
                               check=True).stdout.strip()
+    try:
+        common = rev_parse("--path-format=absolute", "--git-common-dir")
+        if os.path.basename(common.rstrip(os.sep)) == ".git":
+            return os.path.dirname(common.rstrip(os.sep))
+        return rev_parse("--show-toplevel")
     except (OSError, subprocess.CalledProcessError):
-        root = os.getcwd()
-    return os.path.join(root, ".ticket-rounds", "journal.sqlite")
+        return os.path.abspath(cwd)
+
+
+def default_path(cwd=None):
+    return os.path.join(shared_root(cwd), ".ticket-rounds", "journal.sqlite")
 
 
 class Journal:
@@ -294,7 +309,8 @@ def main(argv=None):
             rows = j.list(args.state)
             if args.json:
                 print(json.dumps(rows, indent=2))
-            for r in [] if args.json else rows:
+                return 0
+            for r in rows:
                 print("%-12s %-12s %-6s slot=%s pr=%s %s" % (r["key"], r["state"], r["tier"] or "-",
                                                              r["slot"] if r["slot"] is not None else "-",
                                                              r["pr_number"] or "-", r["title"] or ""))

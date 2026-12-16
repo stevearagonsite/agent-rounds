@@ -8,7 +8,7 @@ not install them from this package).
    `python3 <skills-dir>/ticket-rounds/scripts/journal.py resume`
    so the agent sees unfinished tickets before doing anything else.
 2. **Before a push → stamp check.** Run
-   `python3 <skills-dir>/ticket-rounds/scripts/quality_stamp.py verify --require tests`
+   `python3 <skills-dir>/ticket-rounds/scripts/quality_stamp.py verify --require tests --require openspec`
    and block the push when it exits non-zero.
 
 Harnesses without hooks: the SKILL.md steps already run both commands at
