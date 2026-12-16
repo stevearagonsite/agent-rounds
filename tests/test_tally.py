@@ -142,7 +142,7 @@ class LedgerTest(unittest.TestCase):
         self.start(scope=(["ui/App.tsx"], {"ui/App.tsx": [[1, 5]]}))
         s = self.led.summary()
         self.assertEqual(s["exit"], tally.EXIT_MISSING_GATE)
-        self.assertEqual(s["missing_gates"], ["react-doctor", "security-review"])
+        self.assertEqual(s["missing_gates"], ["R1:react-doctor", "R1:security-review"])
         self.led.gate("security-review", "pass")
         self.led.gate("react-doctor", "pass")
         self.assertEqual(self.led.summary()["exit"], tally.EXIT_OK)
@@ -155,9 +155,25 @@ class LedgerTest(unittest.TestCase):
         self.led.gate("react-doctor", "skipped", "no network")
         self.assertEqual(self.led.summary()["exit"], tally.EXIT_NOT_CONVERGED, "skipped required gate blocks")
 
+    def test_every_round_needs_its_own_gates(self):
+        self.start("b", "h1", scope=(["ui/App.tsx"], {"ui/App.tsx": [[1, 5]]}))
+        self.led.start_round(head="h2", files=["api.py"], lines={"api.py": [[1, 2]]})
+        self.led.gate("security-review", "pass")
+        s = self.led.summary()
+        self.assertEqual(s["missing_gates"], ["R1:react-doctor", "R1:security-review"])
+        self.assertEqual(s["exit"], tally.EXIT_MISSING_GATE)
+        self.led.gate("security-review", "pass", round_n=1)
+        self.led.gate("react-doctor", "fail", "hooks rule", round_n=1)
+        s = self.led.summary()
+        self.assertEqual((s["exit"], s["failed_gates"]), (tally.EXIT_NOT_CONVERGED, ["R1:react-doctor=fail"]))
+        self.led.gate("react-doctor", "pass", round_n=1)
+        self.assertEqual(self.led.summary()["exit"], tally.EXIT_OK, "round 2 has no .tsx, so no react-doctor")
+        with self.assertRaises(tally.TallyError):
+            self.led.gate("security-review", "pass", round_n=9)
+
     def test_spec_gate_required_with_change(self):
         self.start(change="add-greeting", scope=(["a.py"], {"a.py": [[1, 1]]}))
-        self.assertIn("spec", self.led.summary()["missing_gates"])
+        self.assertIn("R1:spec", self.led.summary()["missing_gates"])
 
     def test_cli_roundtrip_and_markdown(self):
         scope = os.path.join(self.dir, "scope.json")

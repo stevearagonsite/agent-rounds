@@ -19,7 +19,8 @@ Commands
   respond --id ID --kind KIND --note TEXT [--sha SHA]
                                       KIND: fixed | wontfix | false-positive | deferred
   suppress (--id ID | --fingerprint FP) --reason TEXT
-  gate --name NAME --result pass|fail|skipped [--note TEXT]
+  gate --name NAME --result pass|fail|skipped [--note TEXT] [--round N]
+                                      every round needs its own required gates
   summary [--json] [--markdown]       exit 0 converged, 1 a required gate has
                                       no result, 2 not converged
 
@@ -282,15 +283,22 @@ class Ledger:
                     f["status"] = "suppressed"
         return fp
 
-    def gate(self, name, result, note=""):
+    def gate(self, name, result, note="", round_n=None):
         if result not in GATE_RESULTS:
             raise TallyError("result must be one of %s" % ", ".join(GATE_RESULTS))
-        self.current()["gates"][name] = {"result": result, "note": note or "", "at": _now()}
+        if round_n is None:
+            rnd = self.current()
+        elif 1 <= int(round_n) <= len(self.rounds):
+            rnd = self.rounds[int(round_n) - 1]
+        else:
+            raise TallyError("no round %s" % round_n)
+        rnd["gates"][name] = {"result": result, "note": note or "", "at": _now()}
 
-    def required_gates(self):
-        all_files = {p for r in self.rounds for p in r["files"]}
-        has_tsx = any(p.endswith(".tsx") for p in all_files)
-        has_change = any(r.get("change") for r in self.rounds)
+    def required_gates(self, rnd=None):
+        """Gates a round needs (its own diff decides); without a round, the union over all rounds."""
+        rounds = [rnd] if rnd is not None else self.rounds
+        has_tsx = any(p.endswith(".tsx") for r in rounds for p in r["files"])
+        has_change = any(r.get("change") for r in rounds)
         req = []
         for name, spec in sorted(self.cfg.get("gates", {}).items()):
             when = spec.get("required", "always") if isinstance(spec, dict) else spec
@@ -303,9 +311,15 @@ class Ledger:
             raise TallyError("no rounds recorded")
         last = self.rounds[-1]
         required = self.required_gates()
-        missing = [g for g in required if g not in last["gates"]]
-        failed = [g for g in required if last["gates"].get(g, {}).get("result") == "fail"]
-        skipped_required = [g for g in required if last["gates"].get(g, {}).get("result") == "skipped"]
+        # Each round reviews only its own diff, so every round needs its own gates.
+        missing, failed = [], []
+        for r in self.rounds:
+            for g in self.required_gates(r):
+                res = r["gates"].get(g)
+                if res is None:
+                    missing.append("R%d:%s" % (r["n"], g))
+                elif res["result"] != "pass":
+                    failed.append("R%d:%s=%s" % (r["n"], g, res["result"]))
         open_findings = [f for r in self.rounds for f in r["findings"] if f["status"] == "open"]
         unanswered = [f["id"] for f in open_findings if not f.get("response")]
         red_wontfix = [f["id"] for f in open_findings
@@ -315,7 +329,7 @@ class Ledger:
             for f in r["findings"]:
                 if f["status"] in ("open", "over-cap"):
                     counts[f["sev"]][f["status"]] += 1
-        converged = not (missing or failed or skipped_required or unanswered or red_wontfix)
+        converged = not (missing or failed or unanswered or red_wontfix)
         return {
             "rounds": len(self.rounds),
             "range": "%s..%s" % (self.rounds[0]["base"], last["head"]),
@@ -323,9 +337,9 @@ class Ledger:
             "rounds_since_replan": self.rounds_since_replan(),
             "round_cap": self.cfg.get("round_cap"),
             "required_gates": required,
-            "gates": last["gates"],
+            "gates": {"R%d" % r["n"]: r["gates"] for r in self.rounds},
             "missing_gates": missing,
-            "failed_gates": failed + skipped_required,
+            "failed_gates": failed,
             "counts": counts,
             "unanswered": unanswered,
             "red_wontfix": red_wontfix,
@@ -338,11 +352,13 @@ def render_markdown(led, s):
     out = ["## pr-review summary", "",
            "Range `%s` · rounds %d · %s" % (s["range"], s["rounds"],
                                            "converged" if s["converged"] else "NOT converged"), ""]
-    out.append("| gate | result | note |")
-    out.append("|---|---|---|")
-    for g in s["required_gates"]:
-        res = s["gates"].get(g)
-        out.append("| %s | %s | %s |" % (g, res["result"] if res else "MISSING", (res or {}).get("note", "")))
+    out.append("| round | gate | result | note |")
+    out.append("|---|---|---|---|")
+    for r in led.rounds:
+        for g in led.required_gates(r):
+            res = r["gates"].get(g)
+            out.append("| %d | %s | %s | %s |" % (r["n"], g, res["result"] if res else "MISSING",
+                                                 (res or {}).get("note", "")))
     out += ["", "| id | sev | file:line | finding | response |", "|---|---|---|---|---|"]
     for r in led.rounds:
         for f in r["findings"]:
@@ -384,6 +400,7 @@ def build_parser():
     p.add_argument("--name", required=True)
     p.add_argument("--result", required=True)
     p.add_argument("--note", default="")
+    p.add_argument("--round", type=int, help="round number (default: the current round)")
     p = sub.add_parser("summary")
     p.add_argument("--json", action="store_true")
     p.add_argument("--markdown", action="store_true")
@@ -440,7 +457,7 @@ def main(argv=None):
             print(fp)
             return EXIT_OK
         if args.cmd == "gate":
-            led.gate(args.name, args.result, args.note)
+            led.gate(args.name, args.result, args.note, args.round)
             led.save()
             return EXIT_OK
         if args.cmd == "summary":

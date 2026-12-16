@@ -14,6 +14,11 @@ Deep merge, most specific wins: objects merge key by key, arrays and
 scalars are replaced. `python3 scripts/settings.py show --layers` lists the
 files in use; `show` prints the result; `validate` checks it.
 
+Commands in settings (`qa.smoke_cmd`, `notify.command`, `system1.command`,
+`review.gates.*.cmd`) run with `sh` in the repo. The repo layer is
+committed, so treat changes to `.ticket-rounds/config.json` like changes to a
+Makefile: review them as code.
+
 **Never** put keys, tokens, hosts, URLs or absolute paths in any layer. The
 lint rejects them. Secrets are referenced by environment variable name
 (`*_env` keys).

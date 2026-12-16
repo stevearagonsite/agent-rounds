@@ -33,6 +33,7 @@ passes its merged settings here).
    format of [references/findings.md](references/findings.md).
 3. **Gates.** Run each gate in `references/gates/` that applies and record
    it: `tally.py gate --name <gate> --result pass|fail|skipped --note "..."`.
+   Every round needs its own gates, because each round sees only its diff.
    - `security-review` always; only findings on diff lines count.
    - `react-doctor` only when the review range touches `.tsx` files.
    - `spec` when the branch carries an OpenSpec change.
