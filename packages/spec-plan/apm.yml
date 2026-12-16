@@ -1,0 +1,24 @@
+name: spec-plan
+version: 0.1.0
+description: OpenSpec schema where specs live in the repo and the plan lives in the tracker
+author: stevearagonsite
+license: MIT
+targets:
+  - claude
+  - copilot
+  - codex
+  - cursor
+  - gemini
+  - opencode
+  - windsurf
+  - kiro
+  - antigravity
+  - grok-build
+  - grok-bot
+  - hermes
+  - agent-skills
+includes:
+  - SKILL.md
+  - references/
+  - scripts/
+  - openspec/

@@ -1,0 +1,31 @@
+# spec-check
+
+`scripts/spec_check.py` decides whether a repo can run spec-driven work.
+Every check is required. Output is one line per check (`--json` for a
+machine-readable report) and exit code 1 on any failure.
+
+| id | passes when |
+|----|-------------|
+| `cli` | `openspec --version` runs and is >= `--min-cli` (default 2.1.0) |
+| `config` | `openspec/config.yaml` exists and is a mapping |
+| `schema_ref` | `schema: <name>` and `openspec/schemas/<name>/schema.yaml` exists |
+| `context` | `context:` is a non-empty string |
+| `specs_artifact` | an artifact `generates` a `specs/**/*.md` pattern |
+| `tracker_artifact` | an artifact generates `tracker.md` and `requires` the specs artifact |
+| `apply_requires` | `apply.requires` lists the tracker artifact |
+| `apply_archive` | the last non-empty line of `apply.instruction` contains `openspec archive` |
+| `validate` | `openspec validate --all --strict --no-interactive` exits 0 |
+
+The schema does not have to be `spec-plan`: any project schema that meets
+these checks works. The binary can be overridden with `--openspec-bin` or
+`$OPENSPEC_BIN`.
+
+## When it fails
+
+- `cli`: install or upgrade the OpenSpec CLI.
+- `config` / `schema_ref` / `context`: run `scripts/install_schema.py`; it
+  creates what is missing and prints what it will not overwrite.
+- artifact and apply checks: the project schema was edited; compare it with
+  `openspec/schemas/spec-plan/schema.yaml` in this skill.
+- `validate`: run `openspec validate --all --strict` and fix the reported
+  items before starting the queue.

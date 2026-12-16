@@ -1,0 +1,69 @@
+name: spec-plan
+version: 1
+description: Behavior specs in the repo, plan and progress in the tracker (specs -> tracker pointer -> apply -> archive)
+artifacts:
+  - id: specs
+    generates: "specs/**/*.md"
+    description: Behavior specs (deltas) for the capabilities this change touches
+    template: spec.md
+    instruction: |
+      Write specs that describe observable behavior: what a user, an API
+      client or another system can see. A spec is a contract, not a plan.
+
+      Rules:
+      - No class or function names, no libraries or frameworks, no
+        implementation steps. If the code could change without anyone outside
+        noticing, it does not belong here.
+      - One behavior per requirement. Add a scenario per edge case only when
+        the edge case behaves differently; do not pad with scenarios.
+      - Each requirement is `### Requirement: <name>` with SHALL/MUST text and
+        at least one `#### Scenario:` (exactly four hashes) with WHEN and THEN.
+      - Keep each requirement description under 500 characters.
+      - Capabilities get durable names for the behavior (for example
+        `session-timeout`), never the name of the work (`fix-login-bug`).
+        Before creating one, run `openspec list --specs` and reuse an existing
+        capability path when the behavior belongs there.
+      - New capability: start the file with `## Purpose` (one or two
+        sentences, 50+ characters), then `## ADDED Requirements`.
+      - Existing capability: use `## MODIFIED Requirements` and copy the WHOLE
+        requirement block (header, text and every scenario) from
+        `openspec/specs/<capability>/spec.md`, then edit it. Partial copies
+        lose content at archive time. Use ADDED for new behavior that leaves
+        existing requirements untouched; REMOVED needs **Reason** and
+        **Migration**.
+      - Write specs in the language the project context declares for specs.
+      - If no observable behavior changes (refactor, tooling, docs), set
+        `skip_specs: true` in the change's `.openspec.yaml` instead of
+        inventing a requirement.
+    requires: []
+
+  - id: tracker
+    generates: tracker.md
+    description: Pointer to the ticket where the plan and its progress live
+    template: tracker.md
+    instruction: |
+      The plan, its phases and its progress live in the ticket tracker, not
+      in the repo. This file is only the pointer.
+
+      Fill in:
+      - the ticket key and its link,
+      - the phase this change covers and whether it is the last one,
+      - nothing else: no task lists, no checkboxes, no status.
+
+      Write the plan (phases, tasks, decisions, progress) as a comment or
+      description on the ticket, in the language the project context declares
+      for the tracker. Reference the capabilities from the specs by path so
+      the reviewer can match plan and behavior.
+    requires:
+      - specs
+
+apply:
+  requires: [tracker]
+  tracks: null
+  instruction: |
+    Read the specs of this change and the plan on the ticket named in
+    tracker.md. Implement until every scenario holds, reporting progress on
+    the ticket, not in the repo. Before opening a pull request run
+    `openspec validate --all --strict` and stop if it fails.
+    When the pull request of the last phase is merged, archive the change:
+    openspec archive <change-name>
