@@ -3,3 +3,5 @@ __pycache__/
 .env
 .env.*
 apm_modules/
+.ticket-rounds/
+.pr-review/
