@@ -43,8 +43,9 @@ them and the stamp does not count them as untracked work.
    before dispatching: worktrees start from `origin/<base>`).
 2. `J resume`. For unfinished tickets, reconcile:
    - Build `.ticket-rounds/snap.json` = `{"KEY": {"state": "<tracker state>"}}`
-     with `get` for each unfinished key. If the tracker fails for a key, leave
-     the key out and say so; never write a guessed state.
+     with `get` for each unfinished key. If the tracker fails for a key, write
+     `{"KEY": {"error": "<what failed>"}}`: the reconcile says it did not
+     answer (not "not found"); never write a guessed state.
    - `J resume --reconcile --tracker-snapshot .ticket-rounds/snap.json --gh` (dry run),
      then with `--apply` when the drift makes sense.
    - Each ticket's line names the workflow step to continue from. Merged
@@ -79,13 +80,14 @@ For each picked ticket:
 5. Model and effort per role: `models.<role>` / `efforts.<role>`. System 1
    may suggest (`decisions.model_effort`), same modes as above. A harness
    that cannot choose a model per task ignores this.
-6. Write the title to `.ticket-rounds/KEY/title.txt`, then
-   `J add KEY --title-file .ticket-rounds/KEY/title.txt --tier T --lane L`.
+6. Save the `get` output to `.ticket-rounds/KEY/ticket.json` and the title
+   to `.ticket-rounds/KEY/title.txt`, then
+   `J add KEY --ticket-file .ticket-rounds/KEY/ticket.json --tier T --lane L`
+   (it records a hash of title and description, to notice later edits).
 
 ## 3. Dispatch (main)
 
-1. `TR/queue_state.py [--need-stack]`; exit 1 = wait. It prints the free
-   slot number N.
+1. `TR/queue_state.py [--need-stack]`; exit 1 = wait (disk, stacks, slots).
 2. Branch: `TR/settings.py branch --key KEY --lane L --title-file .ticket-rounds/KEY/title.txt`
    (`tracker.branch_pattern` with `{key}`, `{lane}`, `{slug}`; the slug is
    the title in `[a-z0-9-]`, 40 chars max).
@@ -93,9 +95,12 @@ For each picked ticket:
    `git fetch origin <base>` then `git worktree add -b <branch> ../<repo>.<KEY> origin/<base>`.
 4. `get KEY` once more: if it is no longer in a ready state, someone else
    (a co-assignee) took it; skip it. Otherwise `set_state(KEY, in_progress)`.
-5. `J set KEY state=spec slot=N branch=<branch> worktree=<absolute worktree path>`
-   (`state=implementing` when step 4 needs no change; `stack=1` if it brings
-   up a local stack).
+5. `J claim KEY --state spec` (or `--state implementing` when step 4 needs no
+   change) takes a free slot in one transaction and prints it; exit 1 = all
+   busy, wait. Never pick the slot from `queue_state` and write it with
+   `set`: two slots dispatching at once would get the same number. Then
+   `J set KEY branch=<branch> worktree=<absolute worktree path>` (`stack=1`
+   if it brings up a local stack).
 6. Who works the ticket:
    - **With subagents:** one subagent per free slot, given the ticket, the
      worktree path and this workflow from step 4 on. Then dispatch the next
@@ -178,6 +183,12 @@ commits and stamp again.
 
 ## 8. Pull request (worktree)
 
+0. `get KEY` into `.ticket-rounds/KEY/ticket-now.json`, then
+   `J check-ticket KEY --ticket-file .ticket-rounds/KEY/ticket-now.json`.
+   Exit 3: the title or description changed since triage; read it again,
+   check the scope against the diff and the specs, and go back to step 5 if
+   it changed what has to be done. Run the same check before step 6.
+
 1. `TR/quality_stamp.py verify --require tests --require openspec`
    exit 0 (the stamp ran `OS validate --all --strict` on this commit).
 2. `git push -u origin <branch>`. Write the title to
@@ -208,8 +219,9 @@ say who is missing.
 
 ## 10. After the merge (main)
 
-A pull request closed without merge is not a merge: leave the ticket where
-it is, `J set KEY state=blocked blocked_reason="pull request closed without merge"`
+A pull request closed without merge is not a merge:
+`J set KEY state=blocked blocked_reason="pull request closed without merge"`,
+`set_state(KEY, blocked)` so the tracker does not keep showing it in review,
 and ask the developer.
 
 1. `J set KEY state=merged`.
@@ -228,7 +240,10 @@ and ask the developer.
 4. Stop its local stack, then `git worktree remove <path>` without
    `--force`: if git refuses (uncommitted or unpushed work), keep it and
    list it in the report.
-5. `J set KEY state=closed stack=0`; notify `merged` if the tier asks.
+5. `J set KEY state=closed stack=0` and
+   `TR/quality_stamp.py prune --key KEY` (its stamps, pre-rebase ones
+   included); notify `merged` if the tier asks. `J resume --reconcile` lists
+   closed tickets that still have a worktree, stamps or an active change.
 6. Every merge moves the base branch under the other open pull requests
    of the queue: check each one (`gh pr view N --json mergeable`). A
    conflicting branch is rebased onto the base, gets a new pr-review round
@@ -241,7 +256,7 @@ and ask the developer.
 
 ## Cancelled ticket
 
-`J set KEY state=abandoned`. Its OpenSpec change lives only on its branch
+`J set KEY state=abandoned` and `TR/quality_stamp.py prune --key KEY`. Its OpenSpec change lives only on its branch
 (step 4 commits it there), so nothing reaches the base branch: remove the
 worktree without `--force`, keep the branch unless the developer says to
 delete it, and leave the tracker state to the developer.

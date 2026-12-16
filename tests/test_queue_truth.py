@@ -117,6 +117,39 @@ class LeftoversTest(unittest.TestCase):
         self.assertTrue(any("worktree" in d for item in plan for d in item["drift"]), plan)
 
 
+class SlotClaimTest(unittest.TestCase):
+    """Two slot processes started together both took slot 1 in the end-to-end run."""
+
+    def test_parallel_claims_never_share_a_slot(self):
+        d = helpers.tempdir(self)
+        db = os.path.join(d, "j.sqlite")
+        j = journal.Journal(db)
+        keys = ["Q-%d" % n for n in range(1, 7)]
+        for k in keys:
+            j.add(k)
+        j.close()
+        script = os.path.join(helpers.TICKET, "scripts", "journal.py")
+        procs = [subprocess.Popen(["python3", script, "--db", db, "claim", k, "--slots", "2"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for k in keys]
+        results = [(p.wait(), p.stdout.read().strip()) for p in procs]
+        won = sorted(out for code, out in results if code == 0)
+        self.assertEqual(won, ["1", "2"], results)
+        j = journal.Journal(db)
+        self.addCleanup(j.close)
+        busy = [t for t in j.list() if t["state"] in journal.ACTIVE]
+        self.assertEqual(sorted(t["slot"] for t in busy), [1, 2])
+
+
+class WorkflowDocsTest(unittest.TestCase):
+    def test_dispatch_claims_and_the_pr_rechecks_the_ticket(self):
+        with open(os.path.join(helpers.TICKET, "references", "workflow.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("J claim KEY", text)
+        self.assertIn("check-ticket", text)
+        self.assertIn('{"error"', text)
+        self.assertIn("prune --key KEY", text)
+
+
 class LedgerNamesTest(unittest.TestCase):
     def ledger_for(self, branch):
         repo = helpers.git_repo(self)

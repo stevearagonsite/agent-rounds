@@ -18,6 +18,9 @@ Commands
                                     changed since it was recorded
                                     use --title-file (or - for stdin) for ticket text:
                                     it never passes through a shell
+  claim KEY [--slots N] [--state spec|implementing]
+                                    take a free slot atomically (prints it; exit 1 when all are busy):
+                                    two processes dispatching at once never get the same slot
   set KEY field=value ...           fields: see FIELDS
   event KEY KIND [--data JSON]
   show KEY
@@ -160,6 +163,31 @@ class Journal:
                         list(fields.values()) + [now(), key])
         self.db.commit()
         self.event(key, "state" if set(fields) == {"state"} else "set", fields)
+
+    def claim(self, key, slots, state="implementing"):
+        """Free slot number for KEY, chosen and written in one write transaction; None when all are busy."""
+        if state not in ACTIVE:
+            raise JournalError("claim sets an active state (%s)" % ", ".join(ACTIVE))
+        if not self.get(key):
+            raise JournalError("%s is not in the journal" % key)
+        self.db.commit()
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            used = {r[0] for r in self.db.execute(
+                "SELECT slot FROM tickets WHERE state IN (%s) AND slot IS NOT NULL AND key != ?"
+                % ",".join("?" * len(ACTIVE)), list(ACTIVE) + [key])}
+            free = [n for n in range(1, int(slots) + 1) if n not in used]
+            if not free:
+                self.db.rollback()
+                return None
+            self.db.execute("UPDATE tickets SET slot = ?, state = ?, updated_at = ? WHERE key = ?",
+                            (free[0], state, now(), key))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.event(key, "set", {"slot": free[0], "state": state})
+        return free[0]
 
     def list(self, states=None):
         if states:
@@ -370,6 +398,10 @@ def main(argv=None):
     p = sub.add_parser("check-ticket")
     p.add_argument("key")
     p.add_argument("--ticket-file", required=True)
+    p = sub.add_parser("claim")
+    p.add_argument("key")
+    p.add_argument("--slots", type=int, help="default: settings queue.slots")
+    p.add_argument("--state", default="implementing", choices=ACTIVE)
     p = sub.add_parser("set")
     p.add_argument("key")
     p.add_argument("assignments", nargs="+")
@@ -419,6 +451,17 @@ def main(argv=None):
                 return 3
             else:
                 print("unchanged")
+        elif args.cmd == "claim":
+            slots = args.slots
+            if slots is None:
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import settings
+                slots = settings.load()["queue"]["slots"]
+            slot = j.claim(args.key, slots, args.state)
+            if slot is None:
+                print("all %d slots are busy" % slots, file=sys.stderr)
+                return 1
+            print(slot)
         elif args.cmd == "set":
             j.set(args.key, **_parse_assignments(args.assignments))
         elif args.cmd == "event":
