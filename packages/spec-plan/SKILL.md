@@ -40,7 +40,8 @@ Exits 1 when any check fails; a queue must stop. Checks: CLI present and new
 enough, `openspec/config.yaml` exists, `schema:` points at
 `openspec/schemas/<name>/`, `context:` is not empty, the schema has a specs
 artifact and a tracker pointer artifact that requires it, `apply.requires`
-includes the pointer, `apply.instruction` ends with `openspec archive`, and
+includes the pointer, `apply.instruction` ends with `openspec archive`,
+`openspec schema validate <name>` accepts the schema, and
 `openspec validate --all --strict` passes. See
 [references/spec-check.md](references/spec-check.md).
 

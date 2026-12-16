@@ -2,7 +2,17 @@
 # Fake OpenSpec CLI for tests. Controlled by:
 #   FAKE_OPENSPEC_VERSION        printed by --version (default 2.4.1)
 #   FAKE_OPENSPEC_VALIDATE_EXIT  exit code of `validate` (default 0)
+#   FAKE_OPENSPEC_SCHEMA_EXIT    exit code of `schema validate` (default 0)
 case "$1" in
+  schema)
+    [ "$2" = validate ] || { echo "fake openspec: unsupported $*" >&2; exit 64; }
+    if [ "${FAKE_OPENSPEC_SCHEMA_EXIT:-0}" = 0 ]; then
+      echo "Schema '$3' is valid"
+    else
+      echo "Schema '$3' has errors:"
+      echo "  error: Template file 'tracker.md' not found for artifact 'tracker'"
+    fi
+    exit "${FAKE_OPENSPEC_SCHEMA_EXIT:-0}" ;;
   --version) echo "${FAKE_OPENSPEC_VERSION:-2.4.1}" ;;
   validate)
     if [ "${FAKE_OPENSPEC_VALIDATE_EXIT:-0}" = 0 ]; then

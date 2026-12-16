@@ -12,6 +12,7 @@ starts. Checks, in order:
   tracker_artifact the schema has an artifact that generates tracker.md and requires the specs artifact
   apply_requires apply.requires includes the tracker artifact
   apply_archive  apply.instruction ends with an `openspec archive` line
+  schema_valid   `openspec schema validate <name>` accepts the schema (templates included)
   validate       `openspec validate --all --strict` passes
 
 Usage: spec_check.py [--root DIR] [--min-cli 2.1.0] [--expect-schema NAME] [--openspec-bin openspec] [--json]
@@ -96,6 +97,7 @@ def check(root, min_cli=DEFAULT_MIN_CLI, openspec_bin="openspec", expect_schema=
             rep.add("config", False, "openspec/config.yaml unreadable: %s" % exc)
 
     schema = None
+    schema_name = None
     if config is not None:
         name = config.get("schema")
         schema_file = os.path.join(root, "openspec", "schemas", str(name), "schema.yaml") if name else None
@@ -109,6 +111,7 @@ def check(root, min_cli=DEFAULT_MIN_CLI, openspec_bin="openspec", expect_schema=
             try:
                 schema = yaml_lite.load_file(schema_file)
                 rep.add("schema_ref", isinstance(schema, dict), "openspec/schemas/%s/schema.yaml" % name)
+                schema_name = str(name)
             except (yaml_lite.YamlError, OSError) as exc:
                 rep.add("schema_ref", False, "schema.yaml unreadable: %s" % exc)
                 schema = None
@@ -138,6 +141,15 @@ def check(root, min_cli=DEFAULT_MIN_CLI, openspec_bin="openspec", expect_schema=
         last = _last_line(apply.get("instruction"))
         rep.add("apply_archive", "openspec archive" in last,
                 "apply.instruction ends with: %s" % (last or "<empty>"))
+
+    if have is not None and schema_name:
+        code, out, err = _run([openspec_bin, "schema", "validate", schema_name], root)
+        lines = [ln.strip() for ln in (out + "\n" + err).splitlines()
+                 if ln.strip() and not ln.lower().startswith("note:")]
+        rep.add("schema_valid", code == 0, "openspec schema validate %s: %s"
+                % (schema_name, "; ".join(lines[-3:]) or "exit %s" % code))
+    else:
+        rep.add("schema_valid", False, "skipped: CLI or schema missing")
 
     if have is not None and config is not None:
         code, out, err = _run([openspec_bin, "validate", "--all", "--strict", "--no-interactive"], root)

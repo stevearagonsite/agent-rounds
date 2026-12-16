@@ -19,7 +19,7 @@ class SpecCheckTest(unittest.TestCase):
         os.makedirs(os.path.join(self.repo, "openspec", "schemas"))
         shutil.copytree(PKG_SCHEMA, os.path.join(self.repo, "openspec", "schemas", "spec-plan"))
         self.use_config("config-good.yaml")
-        for var in ("FAKE_OPENSPEC_VERSION", "FAKE_OPENSPEC_VALIDATE_EXIT"):
+        for var in ("FAKE_OPENSPEC_VERSION", "FAKE_OPENSPEC_VALIDATE_EXIT", "FAKE_OPENSPEC_SCHEMA_EXIT"):
             self.addCleanup(os.environ.pop, var, None)
 
     def use_config(self, name):
@@ -37,7 +37,16 @@ class SpecCheckTest(unittest.TestCase):
         rep, checks = self.run_check()
         self.assertTrue(rep.ok, rep.checks)
         self.assertEqual(list(checks), ["cli", "config", "schema_ref", "context", "specs_artifact",
-                                        "tracker_artifact", "apply_requires", "apply_archive", "validate"])
+                                        "tracker_artifact", "apply_requires", "apply_archive", "schema_valid",
+                                        "validate"])
+
+    def test_openspec_rejects_the_schema(self):
+        # a schema whose template is missing passes the structural checks, yet OpenSpec cannot use it
+        os.environ["FAKE_OPENSPEC_SCHEMA_EXIT"] = "1"
+        rep, checks = self.run_check()
+        self.assertFalse(rep.ok)
+        self.assertFalse(checks["schema_valid"]["ok"])
+        self.assertIn("tracker.md", checks["schema_valid"]["detail"])
 
     def test_cli_missing_or_old(self):
         rep = spec_check.check(self.repo, openspec_bin=os.path.join(self.repo, "no-such-openspec"))

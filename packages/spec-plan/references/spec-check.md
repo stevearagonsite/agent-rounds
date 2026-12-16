@@ -14,6 +14,7 @@ machine-readable report) and exit code 1 on any failure.
 | `tracker_artifact` | an artifact generates `tracker.md` and `requires` the specs artifact |
 | `apply_requires` | `apply.requires` lists the tracker artifact |
 | `apply_archive` | the last non-empty line of `apply.instruction` contains `openspec archive` |
+| `schema_valid` | `openspec schema validate <name>` exits 0 (templates exist, the structure is what the CLI expects) |
 | `validate` | `openspec validate --all --strict --no-interactive` exits 0 |
 
 The schema does not have to be `spec-plan`: any project schema that meets
@@ -25,6 +26,8 @@ these checks works. The binary can be overridden with `--openspec-bin` or
 - `cli`: install or upgrade the OpenSpec CLI.
 - `config` / `schema_ref` / `context`: run `scripts/install_schema.py`; it
   creates what is missing and prints what it will not overwrite.
+- `schema_valid`: the CLI's own message names the problem (often a missing
+  template); restore the file or reinstall the schema.
 - artifact and apply checks: the project schema was edited; compare it with
   `openspec/schemas/spec-plan/schema.yaml` in this skill.
 - `validate`: run `openspec validate --all --strict` and fix the reported
