@@ -1,0 +1,13 @@
+{
+  "review": {
+    "caps": { "red": null, "yellow": 5, "purple": 3 },
+    "round_cap": 3,
+    "panel": { "voters": 3, "min_votes": 2 },
+    "hunters": ["bugs", "compliance", "tests", "silent-failures", "simplification"],
+    "gates": {
+      "security-review": { "required": "always" },
+      "react-doctor": { "required": "if_tsx", "cmd": "npx -y react-doctor@0.9.23 --no-telemetry" },
+      "spec": { "required": "if_change" }
+    }
+  }
+}

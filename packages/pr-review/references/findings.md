@@ -1,0 +1,56 @@
+# Findings
+
+## Candidate format (hunters → panel → tally)
+
+A JSON array; one object per candidate:
+
+```json
+[
+  {
+    "sev": "red",
+    "hunter": "bugs",
+    "file": "src/orders/total.ts",
+    "line": 42,
+    "title": "Discount applied twice when coupon and promo overlap",
+    "why": "total() subtracts promo, then applyCoupon() subtracts it again",
+    "suggestion": "Apply the promo once, in total()",
+    "votes": 3
+  }
+]
+```
+
+- `file` is repo-relative; `line` is the line in the head commit.
+- `title` is one sentence about the defect, not the fix. Title + file make
+  the fingerprint, so keep titles stable across rounds.
+- `votes` is filled by the panel (0–3).
+
+## Severity
+
+| sev | meaning | examples |
+|-----|---------|----------|
+| 🔴 `red` | wrong behavior, data loss, security hole, broken build, a spec scenario that does not hold | off-by-one in billing, unchecked auth, migration that drops a column in use |
+| 🟡 `yellow` | will cost someone later; fix in this branch | missing test for a new branch of logic, swallowed error, misleading name in a public API |
+| 🟣 `purple` | polish; take it or leave it | simpler expression, duplicated helper |
+
+When unsure between two levels, pick the lower one. Style that a linter or
+formatter would catch is never a finding.
+
+## Statuses after `tally.py caps`
+
+| status | meaning |
+|--------|---------|
+| `open` | shown; needs a response |
+| `over-cap` | above the per-severity cap; recorded, not shown |
+| `rejected-by-panel` | fewer than `min_votes` yes votes |
+| `out-of-scope` | not on a line this round's diff added or changed |
+| `suppressed` | fingerprint on the suppress list |
+| `repeat` | same fingerprint already answered in an earlier round |
+
+## Responses
+
+Every `open` finding gets exactly one response:
+
+- `fixed` + `--sha` of the fixing commit (the next round reviews it).
+- `false-positive` + why the code is right.
+- `wontfix` + why the cost is not worth it. Not allowed for 🔴.
+- `deferred` + where it is tracked (ticket key or follow-up note).

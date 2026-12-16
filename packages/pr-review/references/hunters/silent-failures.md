@@ -1,0 +1,18 @@
+# Hunter: silent failures
+
+Find places in the diff where something can fail and nobody will know.
+
+Look for:
+- caught exceptions that are swallowed, logged at debug level, or turned
+  into a default value without a signal to the caller;
+- fallbacks that hide a broken dependency (empty list on error, cached
+  stale value without a flag);
+- ignored return codes, unchecked promises, fire-and-forget calls whose
+  failure matters;
+- retries without a limit or without surfacing the final failure;
+- error messages that drop the cause or the identifiers needed to debug.
+
+For each candidate say what fails, what the user or operator sees instead,
+and how the code should surface it.
+
+Output: candidates per [../findings.md](../findings.md), `hunter: "silent-failures"`.

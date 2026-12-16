@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""tally: the ledger of a local pr-review.
+
+One JSON ledger per branch records every round (pinned base..head range and
+the lines it touched), the findings that survived the panel, their
+responses, the gates and the suppress list.
+
+Commands
+  rounds [list]                       show the rounds
+  rounds start [--base SHA] [--head SHA] [--change NAME]
+                                      open a round pinned to base..head. Round 1
+                                      needs --base; later rounds start at the
+                                      previous head, so only the new diff is
+                                      reviewed. Exit 3 when the round cap is hit.
+  replan --note TEXT                  record a rethink; the round cap restarts
+  caps --in FINDINGS.json             panel threshold, diff scope, suppress list,
+                                      dedupe and per-severity caps on the
+                                      current round's findings
+  respond --id ID --kind KIND --note TEXT [--sha SHA]
+                                      KIND: fixed | wontfix | false-positive | deferred
+  suppress (--id ID | --fingerprint FP) --reason TEXT
+  gate --name NAME --result pass|fail|skipped [--note TEXT]
+  summary [--json] [--markdown]       exit 0 converged, 1 a required gate has
+                                      no result, 2 not converged
+
+Common options: --ledger PATH (default .pr-review/<branch>.json at the repo
+root) and --config PATH (JSON with a `review` key; defaults ship in
+references/defaults.json).
+"""
+
+import argparse
+import datetime as _dt
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+SEVERITIES = ("red", "yellow", "purple")
+EMOJI = {"red": "🔴", "yellow": "🟡", "purple": "🟣"}
+RESPONSE_KINDS = ("fixed", "wontfix", "false-positive", "deferred")
+GATE_RESULTS = ("pass", "fail", "skipped")
+EXIT_OK, EXIT_MISSING_GATE, EXIT_NOT_CONVERGED, EXIT_ROUND_CAP, EXIT_USAGE = 0, 1, 2, 3, 64
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULTS_PATH = os.path.join(os.path.dirname(HERE), "references", "defaults.json")
+
+
+class TallyError(Exception):
+    def __init__(self, msg, code=EXIT_USAGE):
+        super().__init__(msg)
+        self.code = code
+
+
+def _now():
+    return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _git(args, cwd=None):
+    try:
+        out = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise TallyError("git %s failed: %s" % (" ".join(args), getattr(exc, "stderr", exc)))
+    return out.stdout
+
+
+def deep_merge(base, over):
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_config(path=None):
+    with open(DEFAULTS_PATH, encoding="utf-8") as fh:
+        cfg = json.load(fh)["review"]
+    if path:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        cfg = deep_merge(cfg, data.get("review", data))
+    return cfg
+
+
+def default_ledger_path():
+    root = _git(["rev-parse", "--show-toplevel"]).strip()
+    branch = _git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
+    return os.path.join(root, ".pr-review", re.sub(r"[^A-Za-z0-9._-]+", "_", branch) + ".json")
+
+
+def fingerprint(f):
+    key = "%s|%s" % (f.get("file", ""), re.sub(r"\s+", " ", str(f.get("title", "")).strip().lower()))
+    return hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
+
+
+def diff_scope(base, head, cwd=None):
+    """Files and added/modified line ranges (in head) of base..head."""
+    text = _git(["diff", "--unified=0", "--no-color", "--no-renames", "%s..%s" % (base, head)], cwd=cwd)
+    return parse_unified_zero(text)
+
+
+def parse_unified_zero(text):
+    files, lines, current, in_header = [], {}, None, False
+    for raw in text.splitlines():
+        if raw.startswith("diff --git "):
+            in_header, current = True, None
+        elif in_header and raw.startswith("+++ "):
+            path = raw[4:].strip()
+            current = None if path == "/dev/null" else re.sub(r"^b/", "", path)
+            if current is not None and current not in files:
+                files.append(current)
+                lines.setdefault(current, [])
+        elif in_header and raw.startswith("--- "):
+            if raw[4:].strip() != "/dev/null":
+                old = re.sub(r"^a/", "", raw[4:].strip())
+                if old not in files:
+                    files.append(old)
+                    lines.setdefault(old, [])
+        elif raw.startswith("@@"):
+            in_header = False
+            if current is None:
+                continue
+            m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", raw)
+            if m:
+                start, count = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+                if count > 0:
+                    lines[current].append([start, start + count - 1])
+    return files, lines
+
+
+class Ledger:
+    def __init__(self, path, config_path=None):
+        self.path = path
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as fh:
+                self.data = json.load(fh)
+            if config_path:
+                self.data["config"] = load_config(config_path)
+        else:
+            self.data = {"version": 1, "config": load_config(config_path), "rounds": [],
+                         "replans": [], "suppress": []}
+
+    @property
+    def cfg(self):
+        return self.data["config"]
+
+    @property
+    def rounds(self):
+        return self.data["rounds"]
+
+    def current(self):
+        if not self.rounds:
+            raise TallyError("no round started; run `tally.py rounds start --base <sha>`")
+        return self.rounds[-1]
+
+    def save(self):
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(self.data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp, self.path)
+
+    def rounds_since_replan(self):
+        last = max([r["after_round"] for r in self.data["replans"]] or [0])
+        return len([r for r in self.rounds if r["n"] > last])
+
+    # -- commands -----------------------------------------------------
+    def start_round(self, base=None, head=None, change=None, files=None, lines=None, cwd=None):
+        cap = self.cfg.get("round_cap")
+        if cap and self.rounds_since_replan() >= cap:
+            raise TallyError("round cap (%s) reached: stop patching and rethink the approach, then record it "
+                             "with `tally.py replan --note ...`" % cap, EXIT_ROUND_CAP)
+        if base is None:
+            if not self.rounds:
+                raise TallyError("round 1 needs --base (merge-base with the base branch)")
+            base = self.rounds[-1]["head"]
+        if head is None:
+            head = _git(["rev-parse", "HEAD"], cwd=cwd).strip()
+        if files is None:
+            files, lines = diff_scope(base, head, cwd=cwd)
+        prev_change = self.rounds[-1].get("change") if self.rounds else None
+        rnd = {"n": len(self.rounds) + 1, "base": base, "head": head, "started": _now(),
+               "change": change or prev_change, "files": files, "lines": lines or {},
+               "gates": {}, "findings": []}
+        self.rounds.append(rnd)
+        return rnd
+
+    def replan(self, note):
+        self.data["replans"].append({"after_round": len(self.rounds), "note": note, "at": _now()})
+
+    def _in_scope(self, rnd, f):
+        path = f.get("file")
+        if path not in rnd["files"]:
+            return False
+        line = f.get("line")
+        ranges = rnd["lines"].get(path)
+        if line is None or not ranges:
+            return True
+        return any(a <= int(line) <= b for a, b in ranges)
+
+    def apply_caps(self, findings):
+        rnd = self.current()
+        panel = self.cfg.get("panel", {})
+        min_votes = int(panel.get("min_votes", 2))
+        suppressed = {s["fingerprint"] for s in self.data["suppress"]}
+        answered_before = {f["fingerprint"] for r in self.rounds[:-1] for f in r["findings"]
+                           if f.get("response")}
+        seen = {f["fingerprint"] for f in rnd["findings"]}
+        caps = self.cfg.get("caps", {})
+        kept_by_sev = {s: len([f for f in rnd["findings"] if f["status"] == "open" and f["sev"] == s])
+                       for s in SEVERITIES}
+        ordered = sorted(enumerate(findings), key=lambda p: (SEVERITIES.index(p[1]["sev"])
+                                                             if p[1].get("sev") in SEVERITIES else 99,
+                                                             -int(p[1].get("votes", 0)), p[0]))
+        added = []
+        for _, raw in ordered:
+            if raw.get("sev") not in SEVERITIES:
+                raise TallyError("finding without a valid sev (red|yellow|purple): %s" % raw.get("title"))
+            f = {k: raw.get(k) for k in ("sev", "hunter", "file", "line", "title", "why", "suggestion")}
+            f["votes"] = int(raw.get("votes", 0))
+            f["fingerprint"] = raw.get("fingerprint") or fingerprint(f)
+            if f["fingerprint"] in seen:
+                continue
+            seen.add(f["fingerprint"])
+            if f["votes"] < min_votes:
+                f["status"] = "rejected-by-panel"
+            elif not self._in_scope(rnd, f):
+                f["status"] = "out-of-scope"
+            elif f["fingerprint"] in suppressed:
+                f["status"] = "suppressed"
+            elif f["fingerprint"] in answered_before:
+                f["status"] = "repeat"
+            else:
+                cap = caps.get(f["sev"])
+                if cap is not None and kept_by_sev[f["sev"]] >= cap:
+                    f["status"] = "over-cap"
+                else:
+                    f["status"] = "open"
+                    kept_by_sev[f["sev"]] += 1
+            f["id"] = "R%d-%d" % (rnd["n"], len(rnd["findings"]) + 1)
+            f["response"] = None
+            rnd["findings"].append(f)
+            added.append(f)
+        return added
+
+    def find(self, fid):
+        for r in self.rounds:
+            for f in r["findings"]:
+                if f["id"] == fid:
+                    return f
+        raise TallyError("no finding %s" % fid)
+
+    def respond(self, fid, kind, note, sha=None):
+        if kind not in RESPONSE_KINDS:
+            raise TallyError("kind must be one of %s" % ", ".join(RESPONSE_KINDS))
+        if not note or not note.strip():
+            raise TallyError("a response needs a note")
+        if kind == "fixed" and not sha:
+            raise TallyError("a fixed response needs --sha")
+        f = self.find(fid)
+        f["response"] = {"kind": kind, "note": note.strip(), "sha": sha, "at": _now()}
+        return f
+
+    def suppress(self, reason, fid=None, fp=None):
+        if not reason or not reason.strip():
+            raise TallyError("suppress needs a reason")
+        if fid:
+            fp = self.find(fid)["fingerprint"]
+        if not fp:
+            raise TallyError("suppress needs --id or --fingerprint")
+        if fp not in {s["fingerprint"] for s in self.data["suppress"]}:
+            self.data["suppress"].append({"fingerprint": fp, "reason": reason.strip(), "at": _now()})
+        for r in self.rounds:
+            for f in r["findings"]:
+                if f["fingerprint"] == fp and f["status"] == "open" and not f.get("response"):
+                    f["status"] = "suppressed"
+        return fp
+
+    def gate(self, name, result, note=""):
+        if result not in GATE_RESULTS:
+            raise TallyError("result must be one of %s" % ", ".join(GATE_RESULTS))
+        self.current()["gates"][name] = {"result": result, "note": note or "", "at": _now()}
+
+    def required_gates(self):
+        all_files = {p for r in self.rounds for p in r["files"]}
+        has_tsx = any(p.endswith(".tsx") for p in all_files)
+        has_change = any(r.get("change") for r in self.rounds)
+        req = []
+        for name, spec in sorted(self.cfg.get("gates", {}).items()):
+            when = spec.get("required", "always") if isinstance(spec, dict) else spec
+            if when == "always" or (when == "if_tsx" and has_tsx) or (when == "if_change" and has_change):
+                req.append(name)
+        return req
+
+    def summary(self):
+        if not self.rounds:
+            raise TallyError("no rounds recorded")
+        last = self.rounds[-1]
+        required = self.required_gates()
+        missing = [g for g in required if g not in last["gates"]]
+        failed = [g for g in required if last["gates"].get(g, {}).get("result") == "fail"]
+        skipped_required = [g for g in required if last["gates"].get(g, {}).get("result") == "skipped"]
+        open_findings = [f for r in self.rounds for f in r["findings"] if f["status"] == "open"]
+        unanswered = [f["id"] for f in open_findings if not f.get("response")]
+        red_wontfix = [f["id"] for f in open_findings
+                       if f["sev"] == "red" and (f.get("response") or {}).get("kind") == "wontfix"]
+        counts = {s: {"open": 0, "over-cap": 0} for s in SEVERITIES}
+        for r in self.rounds:
+            for f in r["findings"]:
+                if f["status"] in ("open", "over-cap"):
+                    counts[f["sev"]][f["status"]] += 1
+        converged = not (missing or failed or skipped_required or unanswered or red_wontfix)
+        return {
+            "rounds": len(self.rounds),
+            "range": "%s..%s" % (self.rounds[0]["base"], last["head"]),
+            "head": last["head"],
+            "rounds_since_replan": self.rounds_since_replan(),
+            "round_cap": self.cfg.get("round_cap"),
+            "required_gates": required,
+            "gates": last["gates"],
+            "missing_gates": missing,
+            "failed_gates": failed + skipped_required,
+            "counts": counts,
+            "unanswered": unanswered,
+            "red_wontfix": red_wontfix,
+            "converged": converged,
+            "exit": EXIT_MISSING_GATE if missing else (EXIT_OK if converged else EXIT_NOT_CONVERGED),
+        }
+
+
+def render_markdown(led, s):
+    out = ["## pr-review summary", "",
+           "Range `%s` · rounds %d · %s" % (s["range"], s["rounds"],
+                                           "converged" if s["converged"] else "NOT converged"), ""]
+    out.append("| gate | result | note |")
+    out.append("|---|---|---|")
+    for g in s["required_gates"]:
+        res = s["gates"].get(g)
+        out.append("| %s | %s | %s |" % (g, res["result"] if res else "MISSING", (res or {}).get("note", "")))
+    out += ["", "| id | sev | file:line | finding | response |", "|---|---|---|---|---|"]
+    for r in led.rounds:
+        for f in r["findings"]:
+            if f["status"] != "open":
+                continue
+            resp = f.get("response") or {}
+            rtext = "%s%s: %s" % (resp.get("kind", "UNANSWERED"), " " + resp["sha"][:9] if resp.get("sha") else "",
+                                  resp.get("note", ""))
+            out.append("| %s | %s | %s:%s | %s | %s |" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "",
+                                                       f["title"], rtext))
+    return "\n".join(out)
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(prog="tally.py", description="pr-review ledger")
+    ap.add_argument("--ledger")
+    ap.add_argument("--config")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    rp = sub.add_parser("rounds")
+    rp.add_argument("action", nargs="?", default="list", choices=["list", "start"])
+    rp.add_argument("--base")
+    rp.add_argument("--head")
+    rp.add_argument("--change")
+    rp.add_argument("--scope-json", help="inject {files, lines} instead of asking git (tests, non-git sources)")
+    p = sub.add_parser("replan")
+    p.add_argument("--note", required=True)
+    p = sub.add_parser("caps")
+    p.add_argument("--in", dest="infile", required=True)
+    p = sub.add_parser("respond")
+    p.add_argument("--id", required=True)
+    p.add_argument("--kind", required=True)
+    p.add_argument("--note", required=True)
+    p.add_argument("--sha")
+    p = sub.add_parser("suppress")
+    p.add_argument("--id")
+    p.add_argument("--fingerprint")
+    p.add_argument("--reason", required=True)
+    p = sub.add_parser("gate")
+    p.add_argument("--name", required=True)
+    p.add_argument("--result", required=True)
+    p.add_argument("--note", default="")
+    p = sub.add_parser("summary")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--markdown", action="store_true")
+    return ap
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        led = Ledger(args.ledger or default_ledger_path(), args.config)
+        if args.cmd == "rounds":
+            if args.action == "start":
+                files = lines = None
+                if args.scope_json:
+                    with open(args.scope_json, encoding="utf-8") as fh:
+                        scope = json.load(fh)
+                    files, lines = scope["files"], scope.get("lines", {})
+                rnd = led.start_round(args.base, args.head, args.change, files, lines)
+                led.save()
+                print("round %d: %s..%s (%d files)" % (rnd["n"], rnd["base"][:12], rnd["head"][:12],
+                                                       len(rnd["files"])))
+            else:
+                for r in led.rounds:
+                    st = {}
+                    for f in r["findings"]:
+                        st[f["status"]] = st.get(f["status"], 0) + 1
+                    print("round %d %s..%s gates=%s findings=%s" % (
+                        r["n"], r["base"][:9], r["head"][:9],
+                        ",".join("%s:%s" % (k, v["result"]) for k, v in sorted(r["gates"].items())) or "-",
+                        json.dumps(st, sort_keys=True)))
+            return EXIT_OK
+        if args.cmd == "replan":
+            led.replan(args.note)
+            led.save()
+            return EXIT_OK
+        if args.cmd == "caps":
+            with open(args.infile, encoding="utf-8") as fh:
+                findings = json.load(fh)
+            if isinstance(findings, dict):
+                findings = findings.get("findings", [])
+            added = led.apply_caps(findings)
+            led.save()
+            for f in added:
+                print("%s %s %-17s %s:%s %s" % (f["id"], EMOJI[f["sev"]], f["status"], f["file"],
+                                                f.get("line") or "", f["title"]))
+            return EXIT_OK
+        if args.cmd == "respond":
+            led.respond(args.id, args.kind, args.note, args.sha)
+            led.save()
+            return EXIT_OK
+        if args.cmd == "suppress":
+            fp = led.suppress(args.reason, args.id, args.fingerprint)
+            led.save()
+            print(fp)
+            return EXIT_OK
+        if args.cmd == "gate":
+            led.gate(args.name, args.result, args.note)
+            led.save()
+            return EXIT_OK
+        if args.cmd == "summary":
+            s = led.summary()
+            if args.json:
+                print(json.dumps(s, indent=2, ensure_ascii=False))
+            elif args.markdown:
+                print(render_markdown(led, s))
+            else:
+                print("converged" if s["converged"] else "NOT converged")
+                for key in ("missing_gates", "failed_gates", "unanswered", "red_wontfix"):
+                    if s[key]:
+                        print("  %s: %s" % (key, ", ".join(s[key])))
+            return s["exit"]
+    except TallyError as exc:
+        print("tally: %s" % exc, file=sys.stderr)
+        return exc.code
+    return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    sys.exit(main())

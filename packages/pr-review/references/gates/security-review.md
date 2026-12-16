@@ -1,0 +1,21 @@
+# Gate: security-review
+
+Required on every round's final head.
+
+1. If your harness ships a security review command or skill, run it on the
+   review range. Otherwise review the diff yourself with this list:
+   injection (SQL, shell, template, path), authentication and authorization
+   on new entry points, secrets in code, config or logs, unsafe
+   deserialization, SSRF and open redirects, missing input validation at
+   trust boundaries, dependency additions with known advisories.
+2. Keep only findings on lines the round's diff added or changed. Feed them
+   to `tally.py caps` with `hunter: "security-review"`; the tally drops
+   anything outside the diff lines.
+3. Record the gate:
+   - `pass` when nothing at 🔴 survived the panel;
+   - `fail` while a 🔴 security finding is open without a `fixed` response;
+   - `skipped` is not allowed for this gate.
+
+```sh
+python3 scripts/tally.py gate --name security-review --result pass --note "no findings on diff lines"
+```

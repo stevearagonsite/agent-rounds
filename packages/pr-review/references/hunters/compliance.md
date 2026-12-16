@@ -1,0 +1,17 @@
+# Hunter: compliance
+
+Check the diff against the rules the repo itself documents.
+
+Sources, in order: agent instruction files at the repo root and in the
+directories of the changed files (for example `AGENTS.md`, `CLAUDE.md`,
+`GEMINI.md`, `.github/copilot-instructions.md`), `CONTRIBUTING.md`,
+architecture decision records, and the rubrics the project declares for the
+touched paths (ticket-rounds `extensions_dir/rubrics/`).
+
+A rule applies to a file only when the rule's file lives in that file's
+directory or a parent, or the rubric's path pattern matches it.
+
+Report only violations you can quote: every candidate's `why` cites the rule
+(file and the exact sentence). No rule, no finding.
+
+Output: candidates per [../findings.md](../findings.md), `hunter: "compliance"`.

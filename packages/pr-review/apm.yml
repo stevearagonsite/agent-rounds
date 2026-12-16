@@ -1,0 +1,23 @@
+name: pr-review
+version: 0.1.0
+description: Local review in pinned rounds with hunters, gates, a 3-voter panel and a tally
+author: stevearagonsite
+license: MIT
+targets:
+  - claude
+  - copilot
+  - codex
+  - cursor
+  - gemini
+  - opencode
+  - windsurf
+  - kiro
+  - antigravity
+  - grok-build
+  - grok-bot
+  - hermes
+  - agent-skills
+includes:
+  - SKILL.md
+  - references/
+  - scripts/
