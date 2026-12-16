@@ -1,0 +1,13 @@
+name: spec-plan
+version: 1
+artifacts:
+  - id: specs
+    generates: "specs/**/*.md"
+    description: specs
+    template: spec.md
+    requires: []
+apply:
+  requires: [specs]
+  instruction: |
+    Implement, then
+    openspec archive <change>

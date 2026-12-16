@@ -1,0 +1,17 @@
+name: spec-plan
+version: 1
+artifacts:
+  - id: specs
+    generates: "specs/**/*.md"
+    description: specs
+    template: spec.md
+    requires: []
+  - id: tracker
+    generates: tracker.md
+    description: pointer
+    template: tracker.md
+    requires: []
+apply:
+  requires: [tracker]
+  instruction: |
+    openspec archive <change>

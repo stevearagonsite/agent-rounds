@@ -1,0 +1,6 @@
+schema: spec-plan
+
+# comment lines are fine
+context: |
+  Write specs in English.
+  Write tracker.md and every tracker comment in Spanish.
