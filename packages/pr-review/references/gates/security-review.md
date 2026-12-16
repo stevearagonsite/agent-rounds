@@ -17,5 +17,5 @@ Required on every round's final head.
    - `skipped` is not allowed for this gate.
 
 ```sh
-python3 scripts/tally.py gate --name security-review --result pass --note "no findings on diff lines"
+python3 <skills>/pr-review/scripts/tally.py gate --name security-review --result pass --note "no findings on diff lines"
 ```

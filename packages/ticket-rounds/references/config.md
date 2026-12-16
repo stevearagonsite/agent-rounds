@@ -11,7 +11,7 @@ JSON, validated by [config.schema.json](config.schema.json) in preflight.
    notifications).
 
 Deep merge, most specific wins: objects merge key by key, arrays and
-scalars are replaced. `python3 scripts/settings.py show --layers` lists the
+scalars are replaced. `python3 <skills>/ticket-rounds/scripts/settings.py show --layers` lists the
 files in use; `show` prints the result; `validate` checks it.
 
 Commands in settings (`qa.smoke_cmd`, `notify.command`, `system1.command`,

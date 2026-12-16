@@ -1,6 +1,6 @@
 # Notifications
 
-`scripts/notify.py --event <event> --tier <tier> --key KEY --message TEXT`
+`python3 <skills>/ticket-rounds/scripts/notify.py --event <event> --tier <tier> --key KEY --message TEXT`
 
 Events: `blocked`, `ready_for_human`, `merged`, `round_cap`, `queue_empty`.
 `notify.events_by_tier.<tier>` lists which events reach the developer for

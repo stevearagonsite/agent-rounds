@@ -59,5 +59,5 @@ differently:
   forward; a ticket already past the target state is left alone and
   reported.
 
-Check an adapter with `python3 scripts/tracker_check.py --adapter <name>`.
+Check an adapter with `python3 <skills>/ticket-rounds/scripts/tracker_check.py --adapter <name>`.
 Start a new one from [_template.md](_template.md).

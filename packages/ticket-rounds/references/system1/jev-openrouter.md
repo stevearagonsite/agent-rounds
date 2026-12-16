@@ -10,7 +10,7 @@ OpenAI-compatible API.
 
 ```sh
 export OPENROUTER_API_KEY=...   # in your shell or secret manager, never in settings
-python3 scripts/system1.py decide --decision prioritize \
+python3 <skills>/ticket-rounds/scripts/system1.py decide --decision prioritize \
   --options '["ABC-1","ABC-2"]' --core ABC-1 --prompt "Which ticket first?" --json
 ```
 

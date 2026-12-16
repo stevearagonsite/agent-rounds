@@ -23,7 +23,7 @@ How to run it:
   each with: the candidate list, the round's diff, and this file. Ask for a
   JSON array of `{fingerprint-or-index, vote, sev}`.
 - Otherwise, vote three times yourself, sequentially, re-reading the code
-  for each pass and ignoring earlier passes. Say in the summary that the
-  panel ran sequentially.
+  for each pass and ignoring earlier passes, and pass `--panel sequential`
+  to `tally.py caps`: the summary then says the panel ran sequentially.
 
 `min_votes` (default 2) is the threshold `tally.py caps` applies.

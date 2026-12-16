@@ -29,7 +29,7 @@ timeout or malformed answer falls back to it.
 decide(decision, question, options, context) -> {choice, confidence, rationale}
 ```
 
-Request and answer are JSON. `scripts/system1.py` implements the reference
+Request and answer are JSON. `<skills>/ticket-rounds/scripts/system1.py` implements the reference
 providers over an OpenAI-compatible chat completions call, plus
 `command` (a local command: request on stdin, answer on stdout) for
 anything else.

@@ -8,13 +8,25 @@ description: Local code review that converges before a human looks. Rounds pinne
 Review a branch locally, in rounds, until it converges. A human only sees
 the result: the summary, every finding with its response, and the gates.
 
-Paths below are relative to this skill's folder. All state goes through
-`scripts/tally.py`; the ledger lives at `.pr-review/<branch>.json` in the
-repo (add `.pr-review/` to `.gitignore`).
+## Where to run
 
-Settings: `references/defaults.json`, overridable with
-`tally.py --config <file.json>` (a JSON with a `review` key; ticket-rounds
-passes its merged settings here).
+- `<skills>` is the folder that holds the installed skills: the parent of
+  the folder this SKILL.md is in (for example `.agents/skills`). Write that
+  path where the commands say `<skills>`.
+- Run every command from the root of the repo or worktree being worked on,
+  never from the skill folder: the scripts find the repo with git from the
+  current directory.
+- Nothing carries over between sessions except files. Read the state back
+  from them; do not rely on what an earlier session said.
+
+All state goes through `tally.py`; the ledger lives at
+`.pr-review/<branch>.json` in the repo or worktree (add `.pr-review/` to
+`.gitignore`). `python3 <skills>/pr-review/scripts/tally.py rounds` shows where a review stands.
+Links to `references/` below are relative to this skill's folder.
+
+Settings: `references/defaults.json`, overridable with `--config <file.json>`
+on the first `rounds start` (a JSON with a `review` key; ticket-rounds passes
+its merged settings here). The ledger keeps it for the later calls.
 
 ## Round loop
 
@@ -22,45 +34,49 @@ passes its merged settings here).
    branch. Later rounds: `base` is the previous round's head, so the round
    sees only the new diff.
    ```sh
-   python3 scripts/tally.py rounds start --base "$(git merge-base origin/<target> HEAD)" [--change <openspec-change>]
-   python3 scripts/tally.py rounds start            # round 2+: previous head..HEAD
+   python3 <skills>/pr-review/scripts/tally.py rounds start --base "$(git merge-base origin/<target> HEAD)" [--change <openspec-change>]
+   python3 <skills>/pr-review/scripts/tally.py rounds start            # round 2+: previous head..HEAD
    ```
    Exit 3 means the round cap was reached: go to **Round cap**. If the branch
    was rebased or amended since the last round, `rounds start` refuses to pin
    to the old head: pass `--base` with the new merge-base (the whole branch is
    reviewed again; answered findings still count as repeats).
 2. **Hunt.** Run each hunter in `references/hunters/` over the round's diff
-   (`git diff <base>..<head>`). Launch one subagent per hunter if your
-   harness supports subagents; otherwise run them one after another, each
-   with a fresh read of its hunter file. Hunters report candidates in the
-   format of [references/findings.md](references/findings.md).
+   (`git diff <base>..<head>`, the range `rounds` prints). Launch one
+   subagent per hunter if your harness supports subagents; otherwise run
+   them one after another yourself, each with a fresh read of its hunter
+   file and the diff, appending each hunter's candidates to one JSON array
+   in `.pr-review/candidates.json`. Candidates use the format of
+   [references/findings.md](references/findings.md).
 3. **Gates.** Run each gate in `references/gates/` that applies and record
-   it: `tally.py gate --name <gate> --result pass|fail|skipped --note "..."`.
+   it: `python3 <skills>/pr-review/scripts/tally.py gate --name <gate> --result pass|fail|skipped --note "..."`.
    Every round needs its own gates, because each round sees only its diff.
    - `security-review` always; only findings on diff lines count.
    - `react-doctor` only when the review range touches `.tsx` files.
    - `spec` when the branch carries an OpenSpec change.
 4. **Panel.** Every candidate goes to 3 independent voters
    ([references/panel.md](references/panel.md)). Keep the yes-vote count in
-   `votes`.
+   `votes`. Without subagents you are the three voters, one pass after the
+   other; say so with `--panel sequential` in the next step.
 5. **Tally.** Write the voted candidates to `.pr-review/candidates.json`
    (git-ignored; a stray file in the worktree is untracked work) and run
-   `tally.py caps --in .pr-review/candidates.json`. It drops what the panel
+   `python3 <skills>/pr-review/scripts/tally.py caps --in .pr-review/candidates.json --panel parallel|sequential`.
+   It drops what the panel
    rejected, what is outside the round's diff lines, suppressed fingerprints
    and repeats of answered findings, then applies the per-severity caps.
 6. **Answer every open finding.** Fix it or answer it:
    ```sh
-   tally.py respond --id R1-2 --kind fixed --sha <commit> --note "..."
-   tally.py respond --id R1-3 --kind false-positive --note "why"
+   python3 <skills>/pr-review/scripts/tally.py respond --id R1-2 --kind fixed --sha <commit> --note "..."
+   python3 <skills>/pr-review/scripts/tally.py respond --id R1-3 --kind false-positive --note "why"
    ```
    Kinds: `fixed`, `wontfix`, `false-positive`, `deferred` (name the
    follow-up). A 🔴 cannot be `wontfix`. Recurrent noise:
-   `tally.py suppress --id R1-4 --reason "..."`.
+   `python3 <skills>/pr-review/scripts/tally.py suppress --id R1-4 --reason "..."`.
 7. **Converge or loop.** If anything was fixed, start the next round (only
    the new commits). Otherwise:
    ```sh
-   python3 scripts/tally.py summary --head HEAD   # 0 converged, 1 missing gate, 2 not converged
-   python3 scripts/tally.py summary --head HEAD --markdown
+   python3 <skills>/pr-review/scripts/tally.py summary --head HEAD   # 0 converged, 1 missing gate, 2 not converged
+   python3 <skills>/pr-review/scripts/tally.py summary --head HEAD --markdown
    ```
    `--head HEAD` fails while there are commits after the last reviewed
    round (a fix is code nobody reviewed yet): start another round.
@@ -70,7 +86,7 @@ passes its merged settings here).
 `round_cap` (default 3) rounds without converging means the approach is
 wrong, not the last patch. Stop fixing findings. Write down what keeps
 failing and the new approach (on the ticket if there is one), then
-`tally.py replan --note "<new approach>"`. The counter restarts.
+`python3 <skills>/pr-review/scripts/tally.py replan --note "<new approach>"`. The counter restarts.
 
 ## Severity and caps
 

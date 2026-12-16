@@ -6,7 +6,7 @@ optional.
 
 | file | purpose |
 |------|---------|
-| `risk-tiers.json` | rules that give a ticket its tier and lane (`scripts/risk_tier.py`) |
+| `risk-tiers.json` | rules that give a ticket its tier and lane (`<skills>/ticket-rounds/scripts/risk_tier.py`) |
 | `blocked.json` | paths agents must not touch, with the reason |
 | `deploy.md` | how a merge reaches each environment, and what to check after |
 | `rubrics/*.md` | review rubrics per path, read by pr-review's compliance hunter |
