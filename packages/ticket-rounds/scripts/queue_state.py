@@ -12,7 +12,7 @@ Exit 0 when a new ticket can start, 1 when it cannot.
 import argparse
 import json
 import os
-import subprocess
+import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,10 +24,14 @@ BUSY = ("spec", "implementing", "reviewing")
 
 
 def free_disk_pct(path):
-    out = subprocess.run(["sh", os.path.join(HERE, "disk_free.sh"), path], capture_output=True, text=True)
-    if out.returncode == 2 or not out.stdout.strip():
+    """Free space of the filesystem holding path, in percent (None when unknown). No shell needed."""
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError:
         return None
-    return float(out.stdout.strip())
+    if not usage.total:
+        return None
+    return round(usage.free * 100.0 / usage.total, 1)
 
 
 def compute(tickets, queue_cfg, free_pct, need_stack=False):

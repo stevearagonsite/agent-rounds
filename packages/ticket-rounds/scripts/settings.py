@@ -22,6 +22,9 @@ Usage:
                                        tally.py --config
   settings.py needs-change --tier T --lane L
                                        exit 0 when the ticket needs an OpenSpec change, 1 when not
+  settings.py branch --key K [--lane L] (--title-file F | --title T)
+                                       branch name from tracker.branch_pattern; the key must match
+                                       tracker.key_pattern, the slug is [a-z0-9-] only
 Options: --repo DIR (default: git top level or cwd), --user-config PATH
 """
 
@@ -176,10 +179,18 @@ def semantic(cfg):
     return problems
 
 
-def validate(cfg):
+def structural(cfg):
+    """Schema and lint problems; when there are any, nothing else can trust the settings' shape."""
     with open(SCHEMA_PATH, encoding="utf-8") as fh:
         schema = json.load(fh)
-    return jsonschema_lite.validate(cfg, schema) + lint(cfg) + semantic(cfg)
+    return jsonschema_lite.validate(cfg, schema) + lint(cfg)
+
+
+def validate(cfg):
+    problems = structural(cfg)
+    if problems:
+        return problems  # semantic checks assume the schema's types
+    return semantic(cfg)
 
 
 def get(cfg, dotted):
@@ -212,6 +223,26 @@ def requires_change(cfg, tier, lane):
     return lane in spec.get("change_lanes", [])
 
 
+def slug(title, limit=40):
+    import unicodedata
+    text = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:limit].strip("-")
+
+
+def branch_name(cfg, key, lane, title):
+    tracker = cfg["tracker"]
+    if not re.fullmatch(tracker["key_pattern"], key or ""):
+        raise SettingsError("key '%s' does not match tracker.key_pattern" % key)
+    safe_key = re.sub(r"[^A-Za-z0-9._-]+", "-", key).strip("-")
+    safe_lane = re.sub(r"[^a-z0-9-]+", "-", (lane or "").lower()).strip("-")
+    name = tracker["branch_pattern"].format(key=safe_key, lane=safe_lane, slug=slug(title))
+    name = re.sub(r"/{2,}", "/", re.sub(r"-{2,}", "-", name)).strip("/-")
+    proc = subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise SettingsError("'%s' is not a valid branch name" % name)
+    return name
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ticket-rounds layered settings")
     ap.add_argument("--repo")
@@ -227,6 +258,12 @@ def main(argv=None):
     p = sub.add_parser("needs-change")
     p.add_argument("--tier", required=True, choices=["low", "medium", "high"])
     p.add_argument("--lane", default="")
+    p = sub.add_parser("branch")
+    p.add_argument("--key", required=True)
+    p.add_argument("--lane", default="")
+    title = p.add_mutually_exclusive_group(required=True)
+    title.add_argument("--title")
+    title.add_argument("--title-file", help="file with the ticket title, or - for stdin")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "show" and args.layers:
@@ -250,6 +287,13 @@ def main(argv=None):
             needed = requires_change(cfg, args.tier, args.lane)
             print("true" if needed else "false")
             return 0 if needed else 1
+        elif args.cmd == "branch":
+            if args.title_file:
+                with (sys.stdin if args.title_file == "-" else open(args.title_file, encoding="utf-8")) as fh:
+                    title = fh.read().strip()
+            else:
+                title = args.title
+            print(branch_name(cfg, args.key, args.lane, title))
         return 0
     except SettingsError as exc:
         print("settings: %s" % exc, file=sys.stderr)

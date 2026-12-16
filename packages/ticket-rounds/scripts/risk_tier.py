@@ -11,15 +11,24 @@ used (first rule with that tier). No match -> default (medium if absent).
 And <extensions_dir>/blocked.json:
   {"paths": ["migrations/legacy/**"], "reason": "frozen until the cutover"}
 
-Usage: risk_tier.py [--labels a,b] [--paths p1 p2 ...] [--extensions-dir DIR] [--json]
-Exit 0 normally, 3 when a path is blocked.
+Usage: risk_tier.py [--labels a,b] [--paths p1 p2 ...] [--diff BASE] [--extensions-dir DIR] [--json]
+  --paths  the paths the ticket is expected to touch (triage)
+  --diff   add the paths the branch really changed (git diff BASE...HEAD); run
+           it again before the stamp: the tier can only go up, and blocked
+           paths are caught even if triage missed them
+  --extensions-dir defaults to settings `extensions_dir`, relative to the repo root
+Exit 0 normally, 3 when a path is blocked, 1 on bad input.
 """
 
 import argparse
 import fnmatch
 import json
 import os
+import subprocess
 import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 
 ORDER = {"low": 0, "medium": 1, "high": 2}
 
@@ -31,7 +40,15 @@ def _load(path, default):
         return json.load(fh)
 
 
+def _norm(path):
+    path = path.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
 def _match(path, pattern):
+    path = _norm(path)
     if pattern.endswith("/**"):
         prefix = pattern[:-3]
         return path == prefix or path.startswith(prefix + "/")
@@ -43,6 +60,8 @@ def classify(rules_doc, blocked_doc, labels, paths):
     best = None
     matched = []
     for i, rule in enumerate(rules_doc.get("rules", [])):
+        if rule.get("tier") not in ORDER:
+            raise ValueError("risk-tiers.json rule %d: tier must be low, medium or high" % i)
         hit_paths = [p for p in paths for pat in rule.get("paths", []) if _match(p, pat)]
         hit_labels = [lb for lb in labels if lb in rule.get("labels", [])]
         if hit_paths or hit_labels:
@@ -59,16 +78,43 @@ def classify(rules_doc, blocked_doc, labels, paths):
     }
 
 
+def default_extensions_dir(repo):
+    import settings as settings_mod
+    try:
+        rel = settings_mod.load(repo).get("extensions_dir") or ".ticket-rounds/extensions"
+    except (settings_mod.SettingsError, OSError):
+        rel = ".ticket-rounds/extensions"
+    return os.path.join(repo, rel)
+
+
+def changed_paths(base, repo):
+    out = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", "%s...HEAD" % base], cwd=repo,
+                         capture_output=True)
+    if out.returncode != 0:
+        raise ValueError("git diff %s...HEAD failed: %s" % (base, out.stderr.decode("utf-8", "replace").strip()))
+    return [p for p in out.stdout.decode("utf-8", "replace").split("\0") if p]
+
+
 def main(argv=None):
+    import settings as settings_mod
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--labels", default="")
     ap.add_argument("--paths", nargs="*", default=[])
-    ap.add_argument("--extensions-dir", default=".ticket-rounds/extensions")
+    ap.add_argument("--diff", metavar="BASE", help="also classify the paths changed in BASE...HEAD")
+    ap.add_argument("--extensions-dir")
+    ap.add_argument("--repo")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    repo = os.path.abspath(args.repo or settings_mod.repo_root())
+    ext = args.extensions_dir or default_extensions_dir(repo)
     labels = [x.strip() for x in args.labels.split(",") if x.strip()]
-    res = classify(_load(os.path.join(args.extensions_dir, "risk-tiers.json"), {}),
-                   _load(os.path.join(args.extensions_dir, "blocked.json"), {}), labels, args.paths)
+    try:
+        paths = list(args.paths) + (changed_paths(args.diff, repo) if args.diff else [])
+        res = classify(_load(os.path.join(ext, "risk-tiers.json"), {}),
+                       _load(os.path.join(ext, "blocked.json"), {}), labels, paths)
+    except ValueError as exc:
+        print("risk_tier: %s" % exc, file=sys.stderr)
+        return 1
     if args.json:
         print(json.dumps(res, indent=2))
     else:

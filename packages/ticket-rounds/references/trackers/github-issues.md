@@ -21,13 +21,13 @@ as `-`), except `done`, which closes the issue.
 
 ## Operations
 
-- **list_mine(states)** — `gh issue list --assignee @me --state open --label "status:todo" --json number,title,labels,url`
+- **list_mine(states)** — `gh issue list --assignee @me --state open --label "status:todo" --limit 1000 --json number,title,labels,url`
   (one call per state label; the ready state may also be "no status label").
 - **get(key)** — `gh issue view N --json number,title,body,state,labels,assignees,url,comments`
   (attachments are links inside body and comments; list them from there).
 - **set_state(key, state)** — `gh issue edit N --remove-label "status:<old>" --add-label "status:<new>"`;
   for `done`: `gh issue close N --reason completed`.
-- **comment(key, body)** — `gh issue comment N --body-file -`.
+- **comment(key, body)** — `gh issue comment N --body-file <file>` (write the body to the file first).
 - **add_label(key, label)** — `gh issue edit N --add-label "<label>"` (create
   it first with `gh label create` if missing).
 - **link_pr(key, url)** — put `Closes #N` in the pull request body; also

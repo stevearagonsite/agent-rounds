@@ -49,7 +49,11 @@ def stamps_dir(repo):
 
 def run_check(name, cmd, cwd):
     t0 = time.time()
-    proc = subprocess.run(["sh", "-c", cmd], cwd=cwd, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(["sh", "-c", cmd], cwd=cwd, capture_output=True, text=True)
+    except OSError as exc:  # no POSIX shell (plain Windows): a failed run, not a crash
+        return {"name": name, "cmd": cmd, "exit": 127, "seconds": round(time.time() - t0, 1),
+                "tail": ["cannot run sh: %s" % exc]}
     tail = (proc.stdout + proc.stderr).strip().splitlines()[-5:]
     return {"name": name, "cmd": cmd, "exit": proc.returncode, "seconds": round(time.time() - t0, 1),
             "tail": tail}
@@ -65,6 +69,10 @@ def stamp(repo, rev, review_summary, runs):
         reasons.append("review summary is for %s, not %s" % (review_summary["head"][:12], sha[:12]))
     if not review_summary.get("converged"):
         reasons.append("review did not converge")
+    if git(["status", "--porcelain"], repo):
+        # the runs below would test files the pushed commit does not have
+        reasons.append("working tree has changes that are not committed (tracked or untracked); keep "
+                       "review files under the git-ignored .ticket-rounds/ or .pr-review/")
     results = [run_check(name, cmd, repo) for name, cmd in runs]
     reasons += ["%s exited %d" % (r["name"], r["exit"]) for r in results if r["exit"] != 0]
     data = {

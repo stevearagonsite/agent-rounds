@@ -72,7 +72,8 @@ class StampTest(unittest.TestCase):
         self.assertIn("working tree has uncommitted changes", res["reasons"])
 
     def test_cli(self):
-        path = os.path.join(self.repo, "summary.json")
+        os.makedirs(os.path.join(self.repo, ".ticket-rounds"), exist_ok=True)
+        path = os.path.join(self.repo, ".ticket-rounds", "summary.json")
         with open(path, "w") as fh:
             json.dump(self.summary(), fh)
         with helpers.quiet():

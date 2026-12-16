@@ -18,12 +18,14 @@ default variable). See references/system1/.
 Usage:
   system1.py decide --decision prioritize --options '["A-1","A-2"]' --core A-1 \
       --prompt "Which ticket first?" [--context-file FILE] [--json]
-Decisions are appended to <repo>/.ticket-rounds/system1.jsonl.
+Decisions are appended to <main checkout>/.ticket-rounds/system1.jsonl (shared by worktrees).
 """
 
 import argparse
 import datetime as _dt
+import http.client
 import json
+import math
 import os
 import re
 import subprocess
@@ -113,7 +115,7 @@ class HttpProvider:
         try:
             with self.opener(req, timeout=self.timeout) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, OSError, ValueError) as exc:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
             raise ProviderError("%s request failed: %s" % (self.name, exc))
         try:
             content = payload["choices"][0]["message"]["content"]
@@ -138,6 +140,8 @@ class CommandProvider:
                                   timeout=self.timeout)
         except subprocess.TimeoutExpired:
             raise ProviderError("command timed out")
+        except OSError as exc:
+            raise ProviderError("cannot run sh: %s" % exc)
         if proc.returncode != 0:
             raise ProviderError("command exited %d" % proc.returncode)
         return parse_answer(proc.stdout)
@@ -151,10 +155,14 @@ def parse_answer(text):
         data = json.loads(m.group(0))
     except ValueError:
         raise ProviderError("answer is not JSON")
+    if not isinstance(data, dict):
+        raise ProviderError("answer is not a JSON object")
     try:
         conf = float(data.get("confidence", 0))
     except (TypeError, ValueError):
         conf = 0.0
+    if not math.isfinite(conf) or not 0.0 <= conf <= 1.0:
+        conf = 0.0  # NaN or a percentage would slip past min_confidence
     return {"choice": data.get("choice"), "confidence": conf, "rationale": str(data.get("rationale", ""))[:300]}
 
 
@@ -201,7 +209,8 @@ def decide(cfg, decision, options, core_choice, prompt, context=None, provider=N
 
 
 def _file_logger(repo):
-    path = os.path.join(repo, ".ticket-rounds", "system1.jsonl")
+    from journal import shared_root  # the log is shared by every worktree, like the journal
+    path = os.path.join(shared_root(repo), ".ticket-rounds", "system1.jsonl")
 
     def write(entry):
         os.makedirs(os.path.dirname(path), exist_ok=True)

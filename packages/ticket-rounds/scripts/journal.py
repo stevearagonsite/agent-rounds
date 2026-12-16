@@ -10,7 +10,9 @@ Lifecycle: queued -> spec -> implementing -> reviewing -> ready -> merged -> clo
 
 Commands
   init
-  add KEY [--title T] [--tier low|medium|high] [--lane L]
+  add KEY [--title T | --title-file FILE] [--tier low|medium|high] [--lane L]
+                                    use --title-file (or - for stdin) for ticket text:
+                                    it never passes through a shell
   set KEY field=value ...           fields: see FIELDS
   event KEY KIND [--data JSON]
   show KEY
@@ -187,6 +189,12 @@ class Journal:
         key, state = t["key"], t["state"]
         if state in ACTIVE and t.get("worktree") and not os.path.isdir(t["worktree"]):
             item["drift"].append("worktree missing on disk; recreate it from branch %s" % t.get("branch"))
+        if state in ("reviewing", "ready") and t.get("head_sha") and t.get("worktree") \
+                and os.path.isdir(t["worktree"]):
+            head = _worktree_head(t["worktree"])
+            if head and head != t["head_sha"]:
+                item["drift"].append("head moved from %s to %s since it was recorded; review the new commits "
+                                     "and stamp again" % (t["head_sha"][:12], head[:12]))
         updates = {}
         if have_prs and t.get("branch"):
             pr = prs_by_branch.get(t["branch"])
@@ -227,6 +235,18 @@ class Journal:
                 item["drift"].append("would set %s" % json.dumps(updates, sort_keys=True))
 
 
+def _worktree_head(path):
+    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def _read_text(path):
+    if path == "-":
+        return sys.stdin.read().strip()
+    with open(path, encoding="utf-8") as fh:
+        return fh.read().strip()
+
+
 def _parse_assignments(pairs):
     out = {}
     for pair in pairs:
@@ -265,7 +285,9 @@ def main(argv=None):
     sub.add_parser("init")
     p = sub.add_parser("add")
     p.add_argument("key")
-    p.add_argument("--title")
+    title = p.add_mutually_exclusive_group()
+    title.add_argument("--title")
+    title.add_argument("--title-file", help="file with the title, or - for stdin")
     p.add_argument("--tier", choices=["low", "medium", "high"])
     p.add_argument("--lane")
     p = sub.add_parser("set")
@@ -295,7 +317,7 @@ def main(argv=None):
         if args.cmd == "init":
             print(j.path)
         elif args.cmd == "add":
-            j.add(args.key, args.title, args.tier, args.lane)
+            j.add(args.key, _read_text(args.title_file) if args.title_file else args.title, args.tier, args.lane)
         elif args.cmd == "set":
             j.set(args.key, **_parse_assignments(args.assignments))
         elif args.cmd == "event":

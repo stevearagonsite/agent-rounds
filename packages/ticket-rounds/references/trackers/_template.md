@@ -36,6 +36,12 @@ How a state name maps to the tracker (status, column, label…).
 
 ### attach(key, path, title)
 
+## Failures
+
+How this tracker signals not found, auth errors and rate limits (status
+codes, error fields), and how pages are followed. See the contract's
+Failures section for what the core expects.
+
 ## Not supported
 
 List contract operations this tracker cannot do and the manual step to

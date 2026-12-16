@@ -63,8 +63,8 @@ class ManifestTest(unittest.TestCase):
                     self.assertTrue(read(path).startswith("#!/bin/sh"), rel)
 
 
-STDLIB = {"argparse", "contextlib", "datetime", "filecmp", "fnmatch", "glob", "hashlib", "io", "itertools", "json",
-          "os", "re", "shutil", "sqlite3", "statistics", "subprocess", "sys", "tempfile", "time", "urllib"}
+STDLIB = {"argparse", "contextlib", "datetime", "filecmp", "fnmatch", "glob", "hashlib", "http", "io", "itertools",
+          "json", "math", "os", "re", "shutil", "sqlite3", "statistics", "subprocess", "sys", "tempfile", "time", "unicodedata", "urllib"}
 
 
 class NeutralityTest(unittest.TestCase):

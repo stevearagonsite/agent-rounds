@@ -48,11 +48,13 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
 
     try:
         cfg = settings_mod.load(repo, user_config)
-        problems = settings_mod.validate(cfg)
+        broken = settings_mod.structural(cfg)
+        problems = broken or settings_mod.semantic(cfg)
     except settings_mod.SettingsError as exc:
-        cfg, problems = None, [str(exc)]
+        cfg, broken = None, [str(exc)]
+        problems = broken
     add("settings", not problems, "ok" if not problems else "; ".join(problems))
-    if cfg is None:
+    if broken:  # wrong shapes or types: the other checks read these settings, fix them first
         return {"ok": False, "checks": checks, "warnings": warnings}
 
     ext_dir = os.path.join(repo, cfg["extensions_dir"])

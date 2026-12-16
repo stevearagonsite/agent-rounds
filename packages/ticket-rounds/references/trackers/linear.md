@@ -29,8 +29,13 @@ project copy wins.
 
 ```sh
 gql() { curl -sS https://api.linear.app/graphql -H "Content-Type: application/json" \
-  -H "Authorization: $LINEAR_API_KEY" --data "$1"; }
+  -H "Authorization: $LINEAR_API_KEY" --data "@$1"; }   # $1 = request JSON file
 ```
+
+Write each request (query + variables) to a JSON file with your file tool
+and pass its path; text such as a comment body only ever travels as a
+GraphQL variable inside that file. Lists are paginated (`first`, `after`,
+`pageInfo{hasNextPage endCursor}`): follow every page.
 
 - **list_mine(states)**
   `{"query":"query($s:[String!]){viewer{assignedIssues(filter:{state:{name:{in:$s}}}){nodes{identifier title url state{name} labels{nodes{name}}}}}}","variables":{"s":["Todo"]}}`
@@ -39,7 +44,8 @@ gql() { curl -sS https://api.linear.app/graphql -H "Content-Type: application/js
 - **set_state(key, state)** — resolve the state id once per team:
   `team(id:$team){states{nodes{id name}}}`, then
   `mutation{issueUpdate(id:"ENG-123",input:{stateId:"<id>"}){success}}`.
-- **comment(key, body)** — `mutation($id:String!,$b:String!){commentCreate(input:{issueId:$id,body:$b}){success}}`.
+- **comment(key, body)** — `mutation($id:String!,$body:String!){commentCreate(input:{issueId:$id,body:$body}){success}}`
+  with `{"id": "ENG-123", "body": <text>}` in `variables`.
 - **add_label(key, label)** — find or create the label id
   (`issueLabels(filter:{name:{eq:$n}})` / `issueLabelCreate`), then
   `issueAddLabel(id:$id, labelId:$label)`.
