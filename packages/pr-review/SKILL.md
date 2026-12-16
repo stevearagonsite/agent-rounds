@@ -103,8 +103,10 @@ failing and the new approach (on the ticket if there is one), then
 
 🔴 `red` blocks the merge · 🟡 `yellow` should be fixed in this branch ·
 🟣 `purple` optional polish. Caps (default 🔴 none, 🟡 5, 🟣 3 per round)
-keep the review on what matters; findings above the cap are recorded as
-`over-cap` and not shown. Details in [references/findings.md](references/findings.md).
+keep each round on what matters. A finding above the cap is `over-cap`:
+it waits, takes a free slot in the next round (oldest first), and blocks
+convergence until it is answered, so nothing above the cap is lost. Details
+in [references/findings.md](references/findings.md).
 
 ## Done
 

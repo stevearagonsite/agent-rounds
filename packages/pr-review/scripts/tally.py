@@ -309,8 +309,18 @@ class Ledger:
                            if f.get("response")}
         seen = {f["fingerprint"] for f in rnd["findings"]}
         caps = self.cfg.get("caps", {})
-        kept_by_sev = {s: len([f for f in rnd["findings"] if f["status"] == "open" and f["sev"] == s])
+        kept_by_sev = {s: len([f for r in self.rounds for f in r["findings"] if f["status"] == "open"
+                               and f["sev"] == s and (r is rnd or f.get("promoted_in") == rnd["n"])])
                        for s in SEVERITIES}
+        # Findings over the cap in earlier rounds never vanish: oldest first, they take this round's free slots.
+        waiting = [f for r in self.rounds[:-1] for f in r["findings"]
+                   if f["status"] == "over-cap" and not f.get("response")]
+        for f in sorted(waiting, key=lambda w: SEVERITIES.index(w["sev"])):
+            seen.add(f["fingerprint"])
+            cap = caps.get(f["sev"])
+            if cap is None or kept_by_sev[f["sev"]] < cap:
+                f["status"], f["promoted_in"] = "open", rnd["n"]
+                kept_by_sev[f["sev"]] += 1
         ordered = sorted(enumerate(findings), key=lambda p: (SEVERITIES.index(p[1]["sev"])
                                                              if p[1].get("sev") in SEVERITIES else 99,
                                                              -int(p[1].get("votes", 0)), p[0]))
@@ -438,7 +448,9 @@ class Ledger:
             for f in r["findings"]:
                 if f["status"] in ("open", "over-cap"):
                     counts[f["sev"]][f["status"]] += 1
-        converged = not (missing or failed or unanswered or red_wontfix or head_unreviewed)
+        over_cap_pending = [f["id"] for r in self.rounds for f in r["findings"]
+                            if f["status"] == "over-cap" and not f.get("response")]
+        converged = not (missing or failed or unanswered or red_wontfix or head_unreviewed or over_cap_pending)
         return {
             "rounds": len(self.rounds),
             "range": "%s..%s" % (self.rounds[0]["base"], last["head"]),
@@ -454,6 +466,7 @@ class Ledger:
             "unanswered": unanswered,
             "red_wontfix": red_wontfix,
             "head_unreviewed": head_unreviewed,
+            "over_cap_pending": over_cap_pending,
             "converged": converged,
             "exit": EXIT_MISSING_GATE if missing else (EXIT_OK if converged else EXIT_NOT_CONVERGED),
         }
@@ -483,9 +496,10 @@ def render_markdown(led, s):
     serial = [str(r["n"]) for r in led.rounds if r.get("panel") == "sequential"]
     if serial:
         out += ["", "The panel ran sequentially (one agent voting three times) in round(s) %s." % ", ".join(serial)]
-    over = [f for r in led.rounds for f in r["findings"] if f["status"] == "over-cap"]
+    over = [f for r in led.rounds for f in r["findings"] if f["status"] == "over-cap" and not f.get("response")]
     if over:
-        out += ["", "And %d more over the cap (recorded, not answered):" % len(over)]
+        out += ["", "And %d more over the cap, pending: they take the next round's free slots "
+                    "(or answer them with `respond`):" % len(over)]
         out += ["- %s %s %s:%s %s" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "", f["title"])
                 for f in over]
     if s.get("head_unreviewed"):
@@ -612,7 +626,7 @@ def main(argv=None):
                 print(render_markdown(led, s))
             else:
                 print("converged" if s["converged"] else "NOT converged")
-                for key in ("missing_gates", "failed_gates", "unanswered", "red_wontfix"):
+                for key in ("missing_gates", "failed_gates", "unanswered", "red_wontfix", "over_cap_pending"):
                     if s[key]:
                         print("  %s: %s" % (key, ", ".join(s[key])))
                 for failed in s["failed_gates"]:

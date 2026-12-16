@@ -48,7 +48,7 @@ formatter would catch is never a finding.
 | status | meaning |
 |--------|---------|
 | `open` | shown; needs a response |
-| `over-cap` | above the per-severity cap; recorded, not shown |
+| `over-cap` | above the per-severity cap; waits for a free slot in a later round (then `open`, with `promoted_in`) and blocks convergence until answered |
 | `rejected-by-panel` | fewer than `min_votes` yes votes |
 | `out-of-scope` | not on a line this round's diff added or changed |
 | `suppressed` | fingerprint on the suppress list |
@@ -57,7 +57,10 @@ formatter would catch is never a finding.
 A finding answered `fixed` that the panel confirms again in a later round is
 not a repeat: the fix did not hold, so it opens again with `reopens` set to
 the earlier id. `over-cap` findings are listed under the summary table
-("and N more over the cap"), never dropped silently.
+("and N more over the cap, pending"). The next `caps` moves them into the
+free slots before the round's new findings; a round with nothing new
+(`caps --in` with `[]`) still moves them. You may also answer one directly
+with `respond`.
 
 ## Responses
 
