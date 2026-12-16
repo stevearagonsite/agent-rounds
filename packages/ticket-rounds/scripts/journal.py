@@ -10,7 +10,12 @@ Lifecycle: queued -> spec -> implementing -> reviewing -> ready -> merged -> clo
 
 Commands
   init
-  add KEY [--title T | --title-file FILE] [--tier low|medium|high] [--lane L]
+  add KEY [--title T | --title-file FILE] [--ticket-file GET.json] [--tier low|medium|high] [--lane L]
+                                    --ticket-file is the adapter's `get` output: it records the title
+                                    and a hash of title + description to notice later edits
+  check-ticket KEY --ticket-file GET.json
+                                    exit 3 (and a ticket_changed event) when the title or description
+                                    changed since it was recorded
                                     use --title-file (or - for stdin) for ticket text:
                                     it never passes through a shell
   set KEY field=value ...           fields: see FIELDS
@@ -30,6 +35,8 @@ adapter; the code-host snapshot is the JSON of
 
 import argparse
 import datetime as _dt
+import glob
+import hashlib
 import json
 import os
 import sqlite3
@@ -42,7 +49,7 @@ STATES = ("queued", "spec", "implementing", "reviewing", "ready", "merged", "clo
 TERMINAL = ("closed", "abandoned")
 ACTIVE = ("spec", "implementing", "reviewing")
 FIELDS = ("title", "state", "tier", "lane", "slot", "branch", "worktree", "pr_number", "pr_state",
-          "head_sha", "change", "phase", "last_phase", "stack", "blocked_reason")
+          "head_sha", "change", "phase", "last_phase", "stack", "blocked_reason", "ticket_sha")
 INT_FIELDS = ("slot", "pr_number", "phase", "last_phase", "stack")
 
 NEXT_STEP = {
@@ -112,6 +119,10 @@ class Journal:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(tickets)")}
+        if "ticket_sha" not in cols:  # journals created before the column existed
+            self.db.execute("ALTER TABLE tickets ADD COLUMN ticket_sha TEXT")
+            self.db.commit()
 
     def close(self):
         self.db.close()
@@ -178,9 +189,10 @@ class Journal:
         plan = []
         for t in self.list():
             if t["state"] in TERMINAL:
-                if reconcile and t["state"] == "closed" and _unarchived(t):
-                    plan.append({"key": t["key"], "state": t["state"], "next": NEXT_STEP["merged"],
-                                 "drift": [_unarchived(t)], "applied": []})
+                drift = _leftovers(t) if reconcile else []
+                if drift:
+                    plan.append({"key": t["key"], "state": t["state"], "next": "clean up (workflow.md step 10)",
+                                 "drift": drift, "applied": []})
                 continue
             item = {"key": t["key"], "state": t["state"], "next": NEXT_STEP.get(t["state"], ""), "drift": [],
                     "applied": []}
@@ -228,6 +240,9 @@ class Journal:
             remote = tracker.get(key)
             if remote is None:
                 item["drift"].append("ticket not found in the tracker snapshot")
+            elif remote.get("error"):
+                item["drift"].append("tracker did not answer for %s (%s); its state was not reconciled"
+                                     % (key, remote["error"]))
             elif done_state and (remote.get("state") == done_state
                                  or (aliases or {}).get(remote.get("state")) == "done"):
                 if state == "merged":
@@ -254,6 +269,38 @@ def _unarchived(t):
     if os.path.isdir(os.path.join(shared_root(), "openspec", "changes", change)):
         return "OpenSpec change %s is not archived yet (workflow.md step 10)" % change
     return None
+
+
+def _leftovers(t):
+    """What a closed or abandoned ticket left behind: active change, worktree, stamps."""
+    out = []
+    if t["state"] == "closed" and _unarchived(t):
+        out.append(_unarchived(t))
+    if t.get("worktree") and os.path.isdir(t["worktree"]):
+        out.append("worktree still on disk: %s (`git worktree remove` without --force)" % t["worktree"])
+    stamps = _stamps_for(t["key"])
+    if stamps:
+        out.append("%d stamp(s) left: `quality_stamp.py prune --key %s`" % (len(stamps), t["key"]))
+    return out
+
+
+def _stamps_for(key):
+    found = []
+    for path in glob.glob(os.path.join(shared_root(), ".ticket-rounds", "stamps", "*.json")):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                if ((json.load(fh).get("risk") or {}).get("key")) == key:
+                    found.append(path)
+        except (OSError, ValueError):
+            continue
+    return found
+
+
+def ticket_hash(ticket):
+    """Title and description only: our own comments must not look like an edit."""
+    text = json.dumps({"title": ticket.get("title"), "description": ticket.get("description")}, sort_keys=True,
+                      ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def _worktree_head(path):
@@ -283,11 +330,19 @@ def _load_json(path):
         return json.load(fh)
 
 
-def _gh_prs():
-    out = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", "200", "--json",
-                          "number,headRefName,state,mergedAt,headRefOid"],
-                         capture_output=True, text=True, check=True)
-    return json.loads(out.stdout)
+def _gh_prs(branches=None):
+    """Pull requests of the journal's branches, one query per branch (a repo-wide list misses old ones)."""
+    fields = ["--json", "number,headRefName,state,mergedAt,headRefOid"]
+    if branches is None:
+        out = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", "200"] + fields,
+                             capture_output=True, text=True, check=True)
+        return json.loads(out.stdout)
+    prs = []
+    for branch in sorted(set(branches)):
+        out = subprocess.run(["gh", "pr", "list", "--state", "all", "--head", branch, "--limit", "50"] + fields,
+                             capture_output=True, text=True, check=True)
+        prs += json.loads(out.stdout)
+    return prs
 
 
 def _states_from_settings():
@@ -309,8 +364,12 @@ def main(argv=None):
     title = p.add_mutually_exclusive_group()
     title.add_argument("--title")
     title.add_argument("--title-file", help="file with the title, or - for stdin")
+    p.add_argument("--ticket-file", help="the adapter's get output (JSON): records title and a hash of the ticket")
     p.add_argument("--tier", choices=["low", "medium", "high"])
     p.add_argument("--lane")
+    p = sub.add_parser("check-ticket")
+    p.add_argument("key")
+    p.add_argument("--ticket-file", required=True)
     p = sub.add_parser("set")
     p.add_argument("key")
     p.add_argument("assignments", nargs="+")
@@ -338,7 +397,28 @@ def main(argv=None):
         if args.cmd == "init":
             print(j.path)
         elif args.cmd == "add":
-            j.add(args.key, _read_text(args.title_file) if args.title_file else args.title, args.tier, args.lane)
+            ticket = _load_json(args.ticket_file) if args.ticket_file else None
+            title = _read_text(args.title_file) if args.title_file else args.title
+            if title is None and ticket:
+                title = ticket.get("title")
+            j.add(args.key, title, args.tier, args.lane)
+            if ticket:
+                j.set(args.key, ticket_sha=ticket_hash(ticket))
+        elif args.cmd == "check-ticket":
+            t = j.get(args.key)
+            if not t:
+                raise JournalError("%s is not in the journal" % args.key)
+            now_sha = ticket_hash(_load_json(args.ticket_file))
+            if not t.get("ticket_sha"):
+                j.set(args.key, ticket_sha=now_sha)
+                print("recorded")
+            elif t["ticket_sha"] != now_sha:
+                j.event(args.key, "ticket_changed", {"was": t["ticket_sha"], "now": now_sha})
+                j.set(args.key, ticket_sha=now_sha)
+                print("%s changed since it was recorded: read it again and check the scope" % args.key)
+                return 3
+            else:
+                print("unchanged")
         elif args.cmd == "set":
             j.set(args.key, **_parse_assignments(args.assignments))
         elif args.cmd == "event":
@@ -363,7 +443,7 @@ def main(argv=None):
             if args.gh_snapshot:
                 prs = _load_json(args.gh_snapshot)
             elif args.gh:
-                prs = _gh_prs()
+                prs = _gh_prs([t["branch"] for t in j.list() if t.get("branch")])
             states = _load_json(args.states_json) if args.states_json else _states_from_settings()
             if args.reconcile and tracker is None and prs is None:
                 raise JournalError("--reconcile needs --tracker-snapshot and/or --gh-snapshot/--gh")

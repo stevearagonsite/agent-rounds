@@ -20,6 +20,8 @@ Commands
          review converged on exactly that commit, the required runs passed
          and the working tree is clean.
   show   [--sha REV]
+  prune  --key KEY
+         delete the stamps made for KEY (after its merge or when it is abandoned)
 """
 
 import argparse
@@ -210,6 +212,8 @@ def main(argv=None):
     p.add_argument("--allow-dirty", action="store_true")
     p = sub.add_parser("show")
     p.add_argument("--sha", default="HEAD")
+    p = sub.add_parser("prune")
+    p.add_argument("--key", required=True)
     args = ap.parse_args(argv)
     try:
         repo = args.repo or git(["rev-parse", "--show-toplevel"], os.getcwd())
@@ -226,6 +230,18 @@ def main(argv=None):
             res = verify(repo, args.sha, args.require, args.allow_same_tree, args.allow_dirty)
             print("verify %s: %s" % (res["sha"][:12], "ok" if res["ok"] else "FAIL — " + "; ".join(res["reasons"])))
             return 0 if res["ok"] else 1
+        if args.cmd == "prune":
+            removed = 0
+            for path in glob.glob(os.path.join(stamps_dir(repo), "*.json")):
+                try:
+                    data = _load(path)
+                except (OSError, ValueError):
+                    continue
+                if (data.get("risk") or {}).get("key") == args.key:
+                    os.remove(path)
+                    removed += 1
+            print("pruned %d stamp(s) of %s" % (removed, args.key))
+            return 0
         if args.cmd == "show":
             sha = git(["rev-parse", args.sha + "^{commit}"], repo)
             data = find_stamp(repo, sha)

@@ -96,7 +96,10 @@ def load_config(path=None):
 def default_ledger_path():
     root = _git(["rev-parse", "--show-toplevel"]).strip()
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
-    return os.path.join(root, ".pr-review", re.sub(r"[^A-Za-z0-9._-]+", "_", branch) + ".json")
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", branch)
+    if name != branch:  # feat/x and feat_x, or two unicode names, must not share a ledger
+        name += "-" + hashlib.sha1(branch.encode("utf-8")).hexdigest()[:8]
+    return os.path.join(root, ".pr-review", name + ".json")
 
 
 def fingerprint(f):
