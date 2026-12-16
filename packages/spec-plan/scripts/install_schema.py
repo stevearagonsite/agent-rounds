@@ -63,12 +63,15 @@ def repo_root(cwd=None):
 
 
 def is_skill_folder(path):
-    """An installed skill (SKILL.md next to apm.yml or scripts/) is never the consumer repo."""
+    """A skill installed inside a repo (SKILL.md below the repo's top level) is never the consumer repo.
+
+    A repo whose top level is itself a skill is a valid root."""
     path = os.path.realpath(path)
-    if os.path.isfile(os.path.join(path, "SKILL.md")) and (
-            os.path.isfile(os.path.join(path, "apm.yml")) or os.path.isdir(os.path.join(path, "scripts"))):
+    if path == os.path.realpath(os.path.join(PKG_SCHEMA, os.pardir, os.pardir, os.pardir)):
         return True
-    return path == os.path.realpath(os.path.join(PKG_SCHEMA, os.pardir, os.pardir, os.pardir))
+    if not os.path.isfile(os.path.join(path, "SKILL.md")):
+        return False
+    return os.path.realpath(repo_root(path)) != path
 
 
 def install(root, specs_lang="en", tracker_lang="es", dry_run=False):

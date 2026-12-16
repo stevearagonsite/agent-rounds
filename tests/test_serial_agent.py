@@ -43,6 +43,14 @@ class SkillFolderRootTest(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertFalse(os.path.exists(os.path.join(self.skill, "openspec", "config.yaml")))
 
+    def test_a_repo_whose_root_is_a_skill_is_accepted(self):
+        repo = helpers.git_repo(self)
+        for name in ("SKILL.md", "apm.yml"):
+            with open(os.path.join(repo, name), "w") as fh:
+                fh.write("x\n")
+        os.makedirs(os.path.join(repo, "scripts"))
+        self.assertTrue(install_schema.install(repo, dry_run=True)["ok"])
+
     def test_default_root_is_the_repo_from_any_cwd(self):
         out = io.StringIO()
         with chdir(self.skill), contextlib.redirect_stdout(out):
