@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ticket-rounds/config.schema.json",
+  "title": "ticket-rounds settings (merged: package defaults < repo < developer)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tracker", "spec", "repo", "queue", "review", "approval", "system1", "notify", "qa", "extensions_dir"],
+  "$defs": {
+    "tier": { "enum": ["low", "medium", "high"] },
+    "mode": { "enum": ["off", "shadow", "primary"] },
+    "envVar": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
+    "nullableEnvVar": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/envVar" }] },
+    "relPath": { "type": "string", "minLength": 1, "pattern": "^(?![/~\\\\])(?![A-Za-z]:)(?!.*(^|/)\\.\\.(/|$)).+$" },
+    "name": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+    "nullableName": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }] },
+    "effort": { "enum": ["low", "medium", "high", "max"] },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required"],
+      "properties": {
+        "required": { "enum": ["always", "if_tsx", "if_change", "never"] },
+        "cmd": { "type": "string", "minLength": 1 }
+      }
+    },
+    "caps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "red": { "type": ["integer", "null"], "minimum": 0 },
+        "yellow": { "type": ["integer", "null"], "minimum": 0 },
+        "purple": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "reviewOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "caps": { "$ref": "#/$defs/caps" },
+        "round_cap": { "type": "integer", "minimum": 1 },
+        "gates": { "type": "object", "additionalProperties": { "$ref": "#/$defs/gate" } }
+      }
+    },
+    "event": { "enum": ["blocked", "ready_for_human", "merged", "round_cap", "queue_empty"] }
+  },
+  "properties": {
+    "tracker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter", "key_pattern", "branch_pattern", "states", "labels", "refs"],
+      "properties": {
+        "adapter": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/name" }] },
+        "key_pattern": { "type": "string", "minLength": 1 },
+        "branch_pattern": { "type": "string", "pattern": "\\{key\\}" },
+        "states": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ready", "in_progress", "in_review", "done", "blocked"],
+          "properties": {
+            "ready": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+            "in_progress": { "type": "string", "minLength": 1 },
+            "in_review": { "type": "string", "minLength": 1 },
+            "done": { "type": "string", "minLength": 1 },
+            "blocked": { "type": "string", "minLength": 1 }
+          }
+        },
+        "labels": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
+        "refs": { "type": "object", "additionalProperties": { "type": ["string", "integer"] } }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "schema", "min_cli_version", "require_change_for"],
+      "properties": {
+        "provider": { "const": "openspec" },
+        "schema": { "$ref": "#/$defs/name" },
+        "min_cli_version": { "type": "string", "pattern": "^\\d+\\.\\d+(\\.\\d+)?$" },
+        "require_change_for": { "enum": ["all", "tiers", "lanes"] },
+        "change_tiers": { "type": "array", "items": { "$ref": "#/$defs/tier" }, "uniqueItems": true },
+        "change_lanes": { "type": "array", "items": { "$ref": "#/$defs/name" }, "uniqueItems": true },
+        "languages": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "specs": { "type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$" },
+            "tracker": { "type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$" }
+          }
+        }
+      }
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base_branch", "branches"],
+      "properties": {
+        "base_branch": { "type": "string", "minLength": 1 },
+        "branches": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["environment", "bar"],
+            "properties": {
+              "environment": { "$ref": "#/$defs/name" },
+              "bar": { "$ref": "#/$defs/name" }
+            }
+          }
+        }
+      }
+    },
+    "queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slots", "max_local_stacks", "min_free_disk_pct"],
+      "properties": {
+        "slots": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "max_local_stacks": { "type": "integer", "minimum": 0 },
+        "min_free_disk_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caps", "round_cap", "gates"],
+      "properties": {
+        "caps": { "$ref": "#/$defs/caps" },
+        "round_cap": { "type": "integer", "minimum": 1 },
+        "panel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "voters": { "type": "integer", "minimum": 1 },
+            "min_votes": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "hunters": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "gates": { "type": "object", "additionalProperties": { "$ref": "#/$defs/gate" } },
+        "bars": { "type": "object", "additionalProperties": { "$ref": "#/$defs/reviewOverride" } }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["low", "medium", "high"],
+      "patternProperties": {
+        "^(low|medium|high)$": { "enum": ["self", "owner", "human", "owner+human"] }
+      }
+    },
+    "owners": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["paths", "handles"],
+        "properties": {
+          "paths": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/relPath" } },
+          "handles": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/nullableName" }
+    },
+    "efforts": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/effort" }
+    },
+    "system1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "decisions"],
+      "properties": {
+        "provider": { "oneOf": [{ "type": "null" }, { "enum": ["jev-openrouter", "azure-foundry", "cloudflare-workers-ai", "openai", "command"] }] },
+        "model": { "$ref": "#/$defs/nullableName" },
+        "api_key_env": { "$ref": "#/$defs/nullableEnvVar" },
+        "endpoint_env": { "$ref": "#/$defs/nullableEnvVar" },
+        "command": { "$ref": "#/$defs/nullableName" },
+        "min_confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "timeout_s": { "type": "number", "minimum": 1, "maximum": 120 },
+        "decisions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "prioritize": { "$ref": "#/$defs/mode" },
+            "model_effort": { "$ref": "#/$defs/mode" },
+            "ci_triage": { "$ref": "#/$defs/mode" }
+          }
+        }
+      }
+    },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter", "events_by_tier"],
+      "properties": {
+        "adapter": { "enum": ["none", "push", "webhook", "command"] },
+        "webhook_env": { "$ref": "#/$defs/nullableEnvVar" },
+        "command": { "$ref": "#/$defs/nullableName" },
+        "events_by_tier": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^(low|medium|high)$": { "type": "array", "items": { "$ref": "#/$defs/event" }, "uniqueItems": true }
+          }
+        }
+      }
+    },
+    "qa": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "smoke_cmd": { "type": ["string", "null"], "minLength": 1 },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["adapter"],
+          "properties": {
+            "adapter": { "enum": ["none", "tracker-attachment", "pr-comment", "command"] },
+            "command": { "$ref": "#/$defs/nullableName" }
+          }
+        }
+      }
+    },
+    "extensions_dir": { "$ref": "#/$defs/relPath" }
+  }
+}

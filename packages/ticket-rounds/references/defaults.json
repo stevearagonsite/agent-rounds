@@ -1,0 +1,81 @@
+{
+  "tracker": {
+    "adapter": null,
+    "key_pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+    "branch_pattern": "{lane}/{key}-{slug}",
+    "states": {
+      "ready": ["Todo"],
+      "in_progress": "In Progress",
+      "in_review": "In Review",
+      "done": "Done",
+      "blocked": "Blocked"
+    },
+    "labels": { "needs_human": "needs-human", "spec_change": "spec" },
+    "refs": {}
+  },
+  "spec": {
+    "provider": "openspec",
+    "schema": "spec-plan",
+    "min_cli_version": "2.1.0",
+    "require_change_for": "tiers",
+    "change_tiers": ["medium", "high"],
+    "change_lanes": ["feature"],
+    "languages": { "specs": "en", "tracker": "es" }
+  },
+  "repo": {
+    "base_branch": "main",
+    "branches": {
+      "main": { "environment": "production", "bar": "strict" }
+    }
+  },
+  "queue": { "slots": 2, "max_local_stacks": 1, "min_free_disk_pct": 10 },
+  "review": {
+    "caps": { "red": null, "yellow": 5, "purple": 3 },
+    "round_cap": 3,
+    "panel": { "voters": 3, "min_votes": 2 },
+    "gates": {
+      "security-review": { "required": "always" },
+      "react-doctor": { "required": "if_tsx", "cmd": "npx -y react-doctor@0.9.23 --no-telemetry" },
+      "spec": { "required": "if_change" }
+    },
+    "bars": {
+      "strict": {},
+      "standard": { "caps": { "purple": 1 } },
+      "light": { "caps": { "yellow": 3, "purple": 0 }, "round_cap": 2 }
+    }
+  },
+  "approval": { "low": "self", "medium": "owner", "high": "owner+human" },
+  "owners": {},
+  "models": {
+    "implementer": null,
+    "planner": null,
+    "hunter": null,
+    "voter": null
+  },
+  "efforts": {
+    "implementer": "medium",
+    "planner": "high",
+    "hunter": "medium",
+    "voter": "low"
+  },
+  "system1": {
+    "provider": null,
+    "model": null,
+    "api_key_env": null,
+    "min_confidence": 0.7,
+    "timeout_s": 10,
+    "decisions": { "prioritize": "off", "model_effort": "off", "ci_triage": "off" }
+  },
+  "notify": {
+    "adapter": "none",
+    "webhook_env": null,
+    "command": null,
+    "events_by_tier": {
+      "low": ["blocked"],
+      "medium": ["blocked", "ready_for_human"],
+      "high": ["blocked", "ready_for_human", "merged"]
+    }
+  },
+  "qa": { "smoke_cmd": null, "evidence": { "adapter": "none" } },
+  "extensions_dir": ".ticket-rounds/extensions"
+}

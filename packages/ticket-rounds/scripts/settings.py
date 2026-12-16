@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""settings: layered ticket-rounds configuration.
+
+Layers, least to most specific (the most specific wins, dicts deep-merge,
+lists and scalars are replaced):
+
+  1. package defaults      references/defaults.json (next to this skill)
+  2. repo                  <repo>/.ticket-rounds/config.json
+  3. developer             $XDG_CONFIG_HOME/ticket-rounds/config.json
+                           (default ~/.config/ticket-rounds/config.json)
+
+The merged result is validated against references/config.schema.json and
+linted: no secrets, hosts or absolute paths anywhere (secrets are referenced
+by environment variable name only).
+
+Usage:
+  settings.py show [--layers]          merged settings as JSON
+  settings.py validate                 exit 0 valid, 1 invalid
+  settings.py get tracker.adapter      one value (JSON)
+  settings.py review --target main     review settings for the pull request's target
+                                       branch (its bar applied), ready for pr-review's
+                                       tally.py --config
+  settings.py needs-change --tier T --lane L
+                                       exit 0 when the ticket needs an OpenSpec change, 1 when not
+Options: --repo DIR (default: git top level or cwd), --user-config PATH
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import jsonschema_lite  # noqa: E402
+
+PKG_REFS = os.path.join(os.path.dirname(HERE), "references")
+DEFAULTS_PATH = os.path.join(PKG_REFS, "defaults.json")
+SCHEMA_PATH = os.path.join(PKG_REFS, "config.schema.json")
+REPO_CONFIG = os.path.join(".ticket-rounds", "config.json")
+
+
+class SettingsError(Exception):
+    pass
+
+
+def deep_merge(base, over):
+    if not isinstance(base, dict) or not isinstance(over, dict):
+        return over
+    out = dict(base)
+    for key, value in over.items():
+        out[key] = deep_merge(out[key], value) if isinstance(out.get(key), dict) and isinstance(value, dict) else value
+    return out
+
+
+def repo_root(start=None):
+    try:
+        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start or os.getcwd(),
+                             capture_output=True, text=True, check=True)
+        return out.stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return os.path.abspath(start or os.getcwd())
+
+
+def user_config_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "ticket-rounds", "config.json")
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except json.JSONDecodeError as exc:
+        raise SettingsError("%s is not valid JSON: %s" % (path, exc))
+    if not isinstance(data, dict):
+        raise SettingsError("%s must hold a JSON object" % path)
+    return data
+
+
+def layers(repo=None, user_config=None):
+    """[(name, path, data)] in merge order; missing files are skipped."""
+    repo = repo or repo_root()
+    out = [("defaults", DEFAULTS_PATH, _read_json(DEFAULTS_PATH))]
+    for name, path in (("repo", os.path.join(repo, REPO_CONFIG)), ("user", user_config or user_config_path())):
+        if os.path.isfile(path):
+            out.append((name, path, _read_json(path)))
+    return out
+
+
+def load(repo=None, user_config=None):
+    merged = {}
+    for _, _, data in layers(repo, user_config):
+        merged = deep_merge(merged, data)
+    return merged
+
+
+# -- lint: no secrets, hosts or absolute paths -------------------------------
+
+_SECRET_KEY = re.compile(r"(secret|password|passwd|token|api[_-]?key|private[_-]?key|credential)", re.I)
+_SECRET_VALUE = re.compile(
+    r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}"
+    r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{20,}\.)")
+_URL = re.compile(r"[a-z][a-z0-9+.-]*://", re.I)
+_HOSTLIKE = re.compile(r"^(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|cloud|ai|co|internal|local|lan)(?::\d+)?(?:/|$)",
+                       re.I)
+_IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+_ABS_PATH = re.compile(r"^(?:/|~|[A-Za-z]:[\\/]|\\\\)")
+_ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
+
+def lint(value, path="$"):
+    problems = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            sub = "%s.%s" % (path, key)
+            if _SECRET_KEY.search(key) and not key.endswith("_env") and item not in (None, "", {}, []):
+                problems.append("%s: looks like a secret; store the variable name in '%s_env' instead" % (sub, key))
+            if key.endswith("_env") and item is not None and not (isinstance(item, str) and _ENV_NAME.match(item)):
+                problems.append("%s: must be an environment variable name" % sub)
+            problems += lint(item, sub)
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            problems += lint(item, "%s[%d]" % (path, i))
+    elif isinstance(value, str):
+        if _SECRET_VALUE.search(value):
+            problems.append("%s: contains what looks like a credential" % path)
+        if _URL.search(value):
+            problems.append("%s: contains a URL; hosts belong in environment variables" % path)
+        elif _HOSTLIKE.match(value.strip()) or _IP.search(value):
+            problems.append("%s: contains a host name or IP address" % path)
+        if _ABS_PATH.match(value.strip()):
+            problems.append("%s: absolute or home path; use a path relative to the repo" % path)
+    return problems
+
+
+def semantic(cfg):
+    problems = []
+    tracker = cfg.get("tracker", {})
+    if not tracker.get("adapter"):
+        problems.append("$.tracker.adapter: not set; pick one of references/trackers/*.md")
+    try:
+        re.compile(tracker.get("key_pattern") or "")
+    except re.error as exc:
+        problems.append("$.tracker.key_pattern: invalid regex (%s)" % exc)
+    review = cfg.get("review", {})
+    bars = review.get("bars", {})
+    for branch, spec in (cfg.get("repo", {}).get("branches") or {}).items():
+        if isinstance(spec, dict) and spec.get("bar") not in bars:
+            problems.append("$.repo.branches.%s.bar: '%s' is not defined in review.bars" % (branch, spec.get("bar")))
+    panel = review.get("panel", {})
+    if panel.get("min_votes", 0) > panel.get("voters", 3):
+        problems.append("$.review.panel: min_votes is greater than voters")
+    s1 = cfg.get("system1", {})
+    active = [d for d, mode in (s1.get("decisions") or {}).items() if mode != "off"]
+    if active:
+        if not s1.get("provider"):
+            problems.append("$.system1.provider: required because %s is not off" % ", ".join(active))
+        elif s1["provider"] == "command":
+            if not s1.get("command"):
+                problems.append("$.system1.command: required for provider 'command'")
+        elif not s1.get("model"):
+            problems.append("$.system1.model: required because %s is not off" % ", ".join(active))
+    notify = cfg.get("notify", {})
+    if notify.get("adapter") == "webhook" and not notify.get("webhook_env"):
+        problems.append("$.notify.webhook_env: required for the webhook adapter")
+    if notify.get("adapter") == "command" and not notify.get("command"):
+        problems.append("$.notify.command: required for the command adapter")
+    spec = cfg.get("spec", {})
+    if spec.get("require_change_for") == "tiers" and not spec.get("change_tiers"):
+        problems.append("$.spec.change_tiers: required when require_change_for is 'tiers'")
+    if spec.get("require_change_for") == "lanes" and not spec.get("change_lanes"):
+        problems.append("$.spec.change_lanes: required when require_change_for is 'lanes'")
+    return problems
+
+
+def validate(cfg):
+    with open(SCHEMA_PATH, encoding="utf-8") as fh:
+        schema = json.load(fh)
+    return jsonschema_lite.validate(cfg, schema) + lint(cfg) + semantic(cfg)
+
+
+def get(cfg, dotted):
+    node = cfg
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            raise SettingsError("no setting '%s'" % dotted)
+        node = node[part]
+    return node
+
+
+def review_for_branch(cfg, branch):
+    """Review settings with the branch's bar applied (unknown branch -> base branch's bar)."""
+    review = dict(cfg["review"])
+    bars = review.pop("bars", {}) or {}
+    branches = cfg["repo"]["branches"]
+    entry = branches.get(branch) or branches.get(cfg["repo"]["base_branch"]) or {}
+    bar = entry.get("bar")
+    merged = deep_merge(review, bars.get(bar, {})) if bar else review
+    return {"review": merged, "bar": bar, "environment": entry.get("environment")}
+
+
+def requires_change(cfg, tier, lane):
+    spec = cfg["spec"]
+    mode = spec["require_change_for"]
+    if mode == "all":
+        return True
+    if mode == "tiers":
+        return tier in spec.get("change_tiers", [])
+    return lane in spec.get("change_lanes", [])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="ticket-rounds layered settings")
+    ap.add_argument("--repo")
+    ap.add_argument("--user-config")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("show")
+    p.add_argument("--layers", action="store_true")
+    sub.add_parser("validate")
+    p = sub.add_parser("get")
+    p.add_argument("key")
+    p = sub.add_parser("review")
+    p.add_argument("--target", required=True, help="branch the pull request merges into")
+    p = sub.add_parser("needs-change")
+    p.add_argument("--tier", required=True, choices=["low", "medium", "high"])
+    p.add_argument("--lane", default="")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "show" and args.layers:
+            for name, path, _ in layers(args.repo, args.user_config):
+                print("%-8s %s" % (name, os.path.relpath(path) if name == "repo" else path))
+            return 0
+        cfg = load(args.repo, args.user_config)
+        if args.cmd == "show":
+            print(json.dumps(cfg, indent=2))
+        elif args.cmd == "validate":
+            problems = validate(cfg)
+            for p in problems:
+                print("invalid: %s" % p)
+            print("settings: %s" % ("ok" if not problems else "%d problem(s)" % len(problems)))
+            return 1 if problems else 0
+        elif args.cmd == "get":
+            print(json.dumps(get(cfg, args.key)))
+        elif args.cmd == "review":
+            print(json.dumps(review_for_branch(cfg, args.target), indent=2))
+        elif args.cmd == "needs-change":
+            needed = requires_change(cfg, args.tier, args.lane)
+            print("true" if needed else "false")
+            return 0 if needed else 1
+        return 0
+    except SettingsError as exc:
+        print("settings: %s" % exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

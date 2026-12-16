@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""journal: resumable log of a ticket queue (SQLite, stdlib only).
+
+The journal lives at <repo>/.ticket-rounds/journal.sqlite (keep it out of
+git). It records each ticket's lifecycle and an append-only event log, so an
+interrupted session can pick up where it stopped.
+
+Lifecycle: queued -> spec -> implementing -> reviewing -> ready -> merged -> closed
+           any active state -> blocked | abandoned
+
+Commands
+  init
+  add KEY [--title T] [--tier low|medium|high] [--lane L]
+  set KEY field=value ...           fields: see FIELDS
+  event KEY KIND [--data JSON]
+  show KEY
+  list [--state S ...] [--json]
+  resume [--reconcile] [--tracker-snapshot FILE] [--gh-snapshot FILE | --gh] [--apply] [--json]
+
+resume prints the next step for every unfinished ticket. With --reconcile
+it compares the journal with the tracker and the code host and reports
+drift; --apply writes the safe corrections (merged PRs, linked PRs, tickets
+closed in the tracker). The tracker snapshot is a JSON object
+{"KEY": {"state": "<tracker state name>"}} produced through the tracker
+adapter; the code-host snapshot is the JSON of
+`gh pr list --state all --json number,headRefName,state,mergedAt,headRefOid`.
+"""
+
+import argparse
+import datetime as _dt
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+
+STATES = ("queued", "spec", "implementing", "reviewing", "ready", "merged", "closed", "blocked", "abandoned")
+TERMINAL = ("closed", "abandoned")
+ACTIVE = ("spec", "implementing", "reviewing")
+FIELDS = ("title", "state", "tier", "lane", "slot", "branch", "worktree", "pr_number", "pr_state",
+          "head_sha", "change", "phase", "last_phase", "stack", "blocked_reason")
+INT_FIELDS = ("slot", "pr_number", "phase", "last_phase", "stack")
+
+NEXT_STEP = {
+    "queued": "run preflight for the ticket, decide tier and whether it needs an OpenSpec change",
+    "spec": "finish the OpenSpec change (specs + tracker pointer) and validate --strict",
+    "implementing": "continue the implementation in its worktree, then start pr-review",
+    "reviewing": "continue pr-review rounds until tally summary exits 0, then stamp the head SHA",
+    "ready": "wait for approval per tier; check the pull request state",
+    "merged": "close the ticket in the tracker; archive the OpenSpec change if this was the last phase",
+    "blocked": "show the blocker to the developer",
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tickets (
+  key TEXT PRIMARY KEY,
+  title TEXT, state TEXT NOT NULL DEFAULT 'queued', tier TEXT, lane TEXT,
+  slot INTEGER, branch TEXT, worktree TEXT, pr_number INTEGER, pr_state TEXT,
+  head_sha TEXT, change TEXT, phase INTEGER, last_phase INTEGER, stack INTEGER DEFAULT 0,
+  blocked_reason TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL, data TEXT
+);
+CREATE INDEX IF NOT EXISTS events_key ON events(key);
+"""
+
+
+class JournalError(Exception):
+    pass
+
+
+def now():
+    return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
+
+
+def default_path():
+    try:
+        root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        root = os.getcwd()
+    return os.path.join(root, ".ticket-rounds", "journal.sqlite")
+
+
+class Journal:
+    def __init__(self, path):
+        self.path = path
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        self.db = sqlite3.connect(path)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    def close(self):
+        self.db.close()
+
+    def event(self, key, kind, data=None, ts=None):
+        self.db.execute("INSERT INTO events (ts, key, kind, data) VALUES (?, ?, ?, ?)",
+                        (ts or now(), key, kind, json.dumps(data) if data is not None else None))
+        self.db.commit()
+
+    def add(self, key, title=None, tier=None, lane=None):
+        if self.get(key):
+            raise JournalError("%s is already in the journal" % key)
+        ts = now()
+        self.db.execute("INSERT INTO tickets (key, title, tier, lane, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                        (key, title, tier, lane, ts, ts))
+        self.db.commit()
+        self.event(key, "added", {"title": title, "tier": tier, "lane": lane}, ts)
+
+    def get(self, key):
+        row = self.db.execute("SELECT * FROM tickets WHERE key = ?", (key,)).fetchone()
+        return dict(row) if row else None
+
+    def set(self, key, **fields):
+        if not self.get(key):
+            raise JournalError("%s is not in the journal" % key)
+        for name, value in fields.items():
+            if name not in FIELDS:
+                raise JournalError("unknown field '%s'" % name)
+            if name == "state" and value not in STATES:
+                raise JournalError("unknown state '%s' (one of %s)" % (value, ", ".join(STATES)))
+            if name in INT_FIELDS and value is not None:
+                fields[name] = int(value)
+        cols = ", ".join("%s = ?" % k for k in fields)
+        self.db.execute("UPDATE tickets SET %s, updated_at = ? WHERE key = ?" % cols,
+                        list(fields.values()) + [now(), key])
+        self.db.commit()
+        self.event(key, "state" if set(fields) == {"state"} else "set", fields)
+
+    def list(self, states=None):
+        if states:
+            marks = ",".join("?" * len(states))
+            rows = self.db.execute("SELECT * FROM tickets WHERE state IN (%s) ORDER BY created_at, key" % marks,
+                                   list(states))
+        else:
+            rows = self.db.execute("SELECT * FROM tickets ORDER BY created_at, key")
+        return [dict(r) for r in rows]
+
+    def events(self, key=None):
+        if key:
+            rows = self.db.execute("SELECT * FROM events WHERE key = ? ORDER BY id", (key,))
+        else:
+            rows = self.db.execute("SELECT * FROM events ORDER BY id")
+        return [dict(r, data=json.loads(r["data"]) if r["data"] else None) for r in rows]
+
+    # -- resume ------------------------------------------------------------
+    def resume(self, reconcile=False, tracker=None, prs=None, states_cfg=None, apply=False):
+        states_cfg = states_cfg or {}
+        done_state = states_cfg.get("done")
+        prs_by_branch = {}
+        for pr in prs or []:
+            prev = prs_by_branch.get(pr.get("headRefName"))
+            if prev is None or int(pr.get("number", 0)) > int(prev.get("number", 0)):
+                prs_by_branch[pr.get("headRefName")] = pr
+        plan = []
+        for t in self.list():
+            if t["state"] in TERMINAL:
+                continue
+            item = {"key": t["key"], "state": t["state"], "next": NEXT_STEP.get(t["state"], ""), "drift": [],
+                    "applied": []}
+            if t["state"] == "blocked" and t.get("blocked_reason"):
+                item["next"] = "blocked: %s" % t["blocked_reason"]
+            if reconcile:
+                self._reconcile(t, item, tracker, prs_by_branch, prs is not None, done_state, apply)
+            plan.append(item)
+        return plan
+
+    def _reconcile(self, t, item, tracker, prs_by_branch, have_prs, done_state, apply):
+        key, state = t["key"], t["state"]
+        if state in ACTIVE and t.get("worktree") and not os.path.isdir(t["worktree"]):
+            item["drift"].append("worktree missing on disk; recreate it from branch %s" % t.get("branch"))
+        updates = {}
+        if have_prs and t.get("branch"):
+            pr = prs_by_branch.get(t["branch"])
+            if pr:
+                pr_state = str(pr.get("state", "")).upper()
+                if t.get("pr_number") != pr.get("number"):
+                    updates["pr_number"] = pr.get("number")
+                if (t.get("pr_state") or "").upper() != pr_state:
+                    updates["pr_state"] = pr_state
+                if pr_state == "MERGED" and state not in ("merged", "closed"):
+                    updates["state"] = state = "merged"
+                    item["drift"].append("pull request #%s was merged" % pr.get("number"))
+                    item["next"] = NEXT_STEP["merged"]
+                elif pr_state == "CLOSED" and state != "blocked":
+                    item["drift"].append("pull request #%s was closed without merge; ask the developer"
+                                         % pr.get("number"))
+                elif pr_state == "OPEN" and state in ("queued", "spec", "implementing"):
+                    item["drift"].append("pull request #%s is open but the journal says %s"
+                                         % (pr.get("number"), state))
+            elif t.get("pr_number"):
+                item["drift"].append("journal has pull request #%s but the code host shows none for %s"
+                                     % (t["pr_number"], t["branch"]))
+        if tracker is not None:
+            remote = tracker.get(key)
+            if remote is None:
+                item["drift"].append("ticket not found in the tracker snapshot")
+            elif done_state and remote.get("state") == done_state:
+                if state == "merged":
+                    updates["state"] = "closed"
+                    item["next"] = "archive the OpenSpec change if this was the last phase"
+                else:
+                    item["drift"].append("tracker says %s but nothing was merged; ask the developer" % done_state)
+        if updates:
+            if apply:
+                self.set(key, **updates)
+                item["applied"].append(updates)
+            else:
+                item["drift"].append("would set %s" % json.dumps(updates, sort_keys=True))
+
+
+def _parse_assignments(pairs):
+    out = {}
+    for pair in pairs:
+        if "=" not in pair:
+            raise JournalError("expected field=value, got '%s'" % pair)
+        k, v = pair.split("=", 1)
+        out[k] = None if v in ("", "null") else v
+    return out
+
+
+def _load_json(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _gh_prs():
+    out = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", "200", "--json",
+                          "number,headRefName,state,mergedAt,headRefOid"],
+                         capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def _states_from_settings():
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import settings
+        return settings.load()["tracker"]["states"]
+    except Exception:  # settings are optional for the journal; reconcile degrades without them
+        return {}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="ticket-rounds journal")
+    ap.add_argument("--db", help="journal path (default <repo>/.ticket-rounds/journal.sqlite)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init")
+    p = sub.add_parser("add")
+    p.add_argument("key")
+    p.add_argument("--title")
+    p.add_argument("--tier", choices=["low", "medium", "high"])
+    p.add_argument("--lane")
+    p = sub.add_parser("set")
+    p.add_argument("key")
+    p.add_argument("assignments", nargs="+")
+    p = sub.add_parser("event")
+    p.add_argument("key")
+    p.add_argument("kind")
+    p.add_argument("--data")
+    p = sub.add_parser("show")
+    p.add_argument("key")
+    p = sub.add_parser("list")
+    p.add_argument("--state", action="append")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("resume")
+    p.add_argument("--reconcile", action="store_true")
+    p.add_argument("--tracker-snapshot")
+    p.add_argument("--gh-snapshot")
+    p.add_argument("--gh", action="store_true", help="read pull requests with the gh CLI")
+    p.add_argument("--states-json", help="tracker states mapping (default: from settings)")
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+
+    j = Journal(args.db or default_path())
+    try:
+        if args.cmd == "init":
+            print(j.path)
+        elif args.cmd == "add":
+            j.add(args.key, args.title, args.tier, args.lane)
+        elif args.cmd == "set":
+            j.set(args.key, **_parse_assignments(args.assignments))
+        elif args.cmd == "event":
+            j.event(args.key, args.kind, json.loads(args.data) if args.data else None)
+        elif args.cmd == "show":
+            t = j.get(args.key)
+            if not t:
+                raise JournalError("%s is not in the journal" % args.key)
+            print(json.dumps({"ticket": t, "events": j.events(args.key)}, indent=2))
+        elif args.cmd == "list":
+            rows = j.list(args.state)
+            if args.json:
+                print(json.dumps(rows, indent=2))
+            for r in [] if args.json else rows:
+                print("%-12s %-12s %-6s slot=%s pr=%s %s" % (r["key"], r["state"], r["tier"] or "-",
+                                                             r["slot"] if r["slot"] is not None else "-",
+                                                             r["pr_number"] or "-", r["title"] or ""))
+        elif args.cmd == "resume":
+            tracker = _load_json(args.tracker_snapshot) if args.tracker_snapshot else None
+            prs = None
+            if args.gh_snapshot:
+                prs = _load_json(args.gh_snapshot)
+            elif args.gh:
+                prs = _gh_prs()
+            states = _load_json(args.states_json) if args.states_json else _states_from_settings()
+            if args.reconcile and tracker is None and prs is None:
+                raise JournalError("--reconcile needs --tracker-snapshot and/or --gh-snapshot/--gh")
+            plan = j.resume(args.reconcile, tracker, prs, states, args.apply)
+            if args.json:
+                print(json.dumps(plan, indent=2))
+            else:
+                if not plan:
+                    print("nothing to resume")
+                for item in plan:
+                    print("%s [%s] -> %s" % (item["key"], item["state"], item["next"]))
+                    for d in item["drift"]:
+                        print("    drift: %s" % d)
+                    for a in item["applied"]:
+                        print("    applied: %s" % json.dumps(a, sort_keys=True))
+        return 0
+    except (JournalError, subprocess.CalledProcessError, OSError, ValueError) as exc:
+        print("journal: %s" % exc, file=sys.stderr)
+        return 1
+    finally:
+        j.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

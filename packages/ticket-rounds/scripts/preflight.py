@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""preflight: everything that must hold before the queue takes a ticket.
+
+Blocking checks (any failure exits 1 and the queue does not start):
+  settings     merged settings pass the JSON Schema, the lint and the semantic checks
+  tracker      the configured adapter exists and has a valid frontmatter
+  spec-plan    the sibling spec-plan skill is installed; its schema is installed
+               into the repo when missing (never overwritten)
+  spec-check   spec-plan's spec_check.py passes with spec.min_cli_version
+  pr-review    the sibling pr-review skill is installed
+  disk         free disk >= queue.min_free_disk_pct
+  code-host    the gh CLI is available
+Warnings (reported, not blocking):
+  tracker operations the adapter lacks (they become manual steps in the report)
+  .gitignore entries for .ticket-rounds/ and .pr-review/
+
+Usage: preflight.py [--repo DIR] [--user-config PATH] [--skills-dir DIR] [--json]
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import settings as settings_mod  # noqa: E402
+import tracker_check  # noqa: E402
+import queue_state  # noqa: E402
+
+SKILL_DIR = os.path.dirname(HERE)
+
+
+def _run(cmd, cwd):
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
+    skills_dir = skills_dir or os.path.dirname(SKILL_DIR)
+    checks, warnings = [], []
+
+    def add(cid, ok, detail):
+        checks.append({"id": cid, "ok": bool(ok), "detail": detail})
+        return ok
+
+    try:
+        cfg = settings_mod.load(repo, user_config)
+        problems = settings_mod.validate(cfg)
+    except settings_mod.SettingsError as exc:
+        cfg, problems = None, [str(exc)]
+    add("settings", not problems, "ok" if not problems else "; ".join(problems))
+    if cfg is None:
+        return {"ok": False, "checks": checks, "warnings": warnings}
+
+    ext_dir = os.path.join(repo, cfg["extensions_dir"])
+    if cfg["tracker"].get("adapter"):
+        try:
+            info = tracker_check.inspect(cfg["tracker"]["adapter"], ext_dir)
+            add("tracker", True, "%s (%s)" % (info["adapter"], ", ".join(info["capabilities"])))
+            if info["missing"]:
+                warnings.append("tracker adapter lacks %s; those steps go to the report as manual commands"
+                                % ", ".join(info["missing"]))
+        except (tracker_check.AdapterError, OSError) as exc:
+            add("tracker", False, str(exc))
+    else:
+        add("tracker", False, "tracker.adapter is not set")
+
+    spec_plan = os.path.join(skills_dir, "spec-plan", "scripts")
+    if add("spec-plan", os.path.isfile(os.path.join(spec_plan, "spec_check.py")),
+           "found next to this skill" if os.path.isdir(spec_plan) else "install the spec-plan package"):
+        langs = cfg["spec"].get("languages", {})
+        if cfg["spec"]["schema"] == "spec-plan":
+            code, out = _run([sys.executable, os.path.join(spec_plan, "install_schema.py"), "--root", repo,
+                              "--specs-lang", langs.get("specs", "en"),
+                              "--tracker-lang", langs.get("tracker", "es")], repo)
+            if out:
+                warnings.append("install_schema: " + out.replace("\n", " | "))
+        cmd = [sys.executable, os.path.join(spec_plan, "spec_check.py"), "--root", repo,
+               "--min-cli", cfg["spec"]["min_cli_version"], "--expect-schema", cfg["spec"]["schema"], "--json"]
+        if openspec_bin:
+            cmd += ["--openspec-bin", openspec_bin]
+        code, out = _run(cmd, repo)
+        try:
+            report = json.loads(out)
+            failed = [c for c in report["checks"] if not c["ok"]]
+            add("spec-check", code == 0, "ok" if code == 0 else "; ".join("%s: %s" % (c["id"], c["detail"])
+                                                                          for c in failed))
+        except ValueError:
+            add("spec-check", False, out or "spec_check.py failed with exit %d" % code)
+    else:
+        add("spec-check", False, "skipped: spec-plan is missing")
+
+    add("pr-review", os.path.isfile(os.path.join(skills_dir, "pr-review", "scripts", "tally.py")),
+        "found next to this skill" if os.path.isdir(os.path.join(skills_dir, "pr-review"))
+        else "install the pr-review package")
+
+    pct = queue_state.free_disk_pct(repo)
+    need = float(cfg["queue"]["min_free_disk_pct"])
+    add("disk", pct is not None and pct >= need, "%s%% free, minimum %s%%" % (pct, need))
+    add("code-host", shutil.which("gh") is not None, "gh CLI %s" % ("found" if shutil.which("gh") else "missing"))
+
+    ignore = os.path.join(repo, ".gitignore")
+    text = open(ignore, encoding="utf-8").read() if os.path.isfile(ignore) else ""
+    for entry in (".ticket-rounds/", ".pr-review/"):
+        if entry not in text.split():
+            warnings.append("add '%s' to .gitignore (local state)" % entry)
+    return {"ok": all(c["ok"] for c in checks), "checks": checks, "warnings": warnings}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--repo")
+    ap.add_argument("--user-config")
+    ap.add_argument("--skills-dir", help="folder holding the sibling skills (default: this skill's parent)")
+    ap.add_argument("--openspec-bin")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    repo = os.path.abspath(args.repo or settings_mod.repo_root())
+    res = run(repo, args.user_config, args.skills_dir, args.openspec_bin)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        for c in res["checks"]:
+            print("%s %-10s %s" % ("PASS" if c["ok"] else "FAIL", c["id"], c["detail"]))
+        for w in res["warnings"]:
+            print("warn %s" % w)
+        print("preflight: %s" % ("ok" if res["ok"] else "FAILED, the queue does not start"))
+    return 0 if res["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

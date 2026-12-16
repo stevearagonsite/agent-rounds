@@ -1,0 +1,73 @@
+# Settings
+
+JSON, validated by [config.schema.json](config.schema.json) in preflight.
+
+## Layers
+
+1. Package defaults — [defaults.json](defaults.json).
+2. Repo — `.ticket-rounds/config.json` (committed; shared by the team).
+3. Developer — `$XDG_CONFIG_HOME/ticket-rounds/config.json`, default
+   `~/.config/ticket-rounds/config.json` (personal: slots, models,
+   notifications).
+
+Deep merge, most specific wins: objects merge key by key, arrays and
+scalars are replaced. `python3 scripts/settings.py show --layers` lists the
+files in use; `show` prints the result; `validate` checks it.
+
+**Never** put keys, tokens, hosts, URLs or absolute paths in any layer. The
+lint rejects them. Secrets are referenced by environment variable name
+(`*_env` keys).
+
+## Keys
+
+| key | meaning |
+|-----|---------|
+| `tracker.adapter` | adapter file name in `references/trackers/` or `<extensions_dir>/trackers/` (required) |
+| `tracker.key_pattern` | regex a ticket key must match |
+| `tracker.branch_pattern` | branch name with `{key}` (required), `{lane}`, `{slug}` |
+| `tracker.states` | tracker state names: `ready` (list), `in_progress`, `in_review`, `done`, `blocked` |
+| `tracker.labels` | label names the core adds (`needs_human`, `spec_change`) |
+| `tracker.refs` | adapter-specific ids (team, project, board, list ids) |
+| `spec.provider` | always `openspec` |
+| `spec.schema` | OpenSpec schema the repo must use (default `spec-plan`) |
+| `spec.min_cli_version` | minimum OpenSpec CLI (default `2.1.0`) |
+| `spec.require_change_for` | `all`, `tiers` (uses `change_tiers`) or `lanes` (uses `change_lanes`) |
+| `spec.languages` | `specs` (default `en`) and `tracker` (default `es`) |
+| `repo.base_branch` | default target branch |
+| `repo.branches.<branch>` | `environment` it deploys to and review `bar` for pull requests into it |
+| `queue.slots` | tickets worked in parallel |
+| `queue.max_local_stacks` | local service stacks running at once |
+| `queue.min_free_disk_pct` | below this the queue takes no new ticket |
+| `review.caps` | max findings shown per round per severity (`null` = no cap) |
+| `review.round_cap` | rounds before a forced rethink |
+| `review.panel` | `voters`, `min_votes` |
+| `review.gates.<gate>` | `required`: `always`, `if_tsx`, `if_change`, `never`; optional `cmd` |
+| `review.bars.<bar>` | overrides of `caps`, `round_cap`, `gates` for a bar |
+| `approval.<tier>` | `self`, `owner`, `human`, `owner+human` |
+| `owners.<area>` | `paths` (repo-relative globs) and `handles` |
+| `models.<role>` / `efforts.<role>` | per role (`implementer`, `planner`, `hunter`, `voter`); `null` model = harness default |
+| `system1` | see [system1/contract.md](system1/contract.md) |
+| `notify` | see [notify.md](notify.md) |
+| `qa.smoke_cmd` | command run before review and recorded in the stamp |
+| `qa.evidence.adapter` | `none`, `tracker-attachment`, `pr-comment`, `command` |
+| `extensions_dir` | repo-relative folder with project rules ([extensions.md](extensions.md)) |
+
+## Example repo layer
+
+```json
+{
+  "tracker": {
+    "adapter": "<file name from references/trackers/>",
+    "states": { "ready": ["Todo", "Ready"], "in_progress": "Doing", "in_review": "Review", "done": "Done", "blocked": "Blocked" },
+    "refs": { "project": "APP" }
+  },
+  "repo": {
+    "base_branch": "main",
+    "branches": {
+      "main": { "environment": "production", "bar": "strict" },
+      "develop": { "environment": "staging", "bar": "standard" }
+    }
+  },
+  "qa": { "smoke_cmd": "make smoke" }
+}
+```
