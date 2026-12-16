@@ -18,3 +18,5 @@ for trivial code (getters, wiring, constants).
 
 Output: candidates per [../findings.md](../findings.md), `hunter: "tests"`.
 Missing tests are 🟡 unless the untested path can lose data or money (🔴).
+Give every candidate a `class` (the kind of mistake, a few words); reuse a class
+already in the raised list.

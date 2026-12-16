@@ -181,7 +181,9 @@ class LedgerTest(unittest.TestCase):
         with open(scope, "w") as fh:
             json.dump({"files": ["src/a.py"], "lines": {"src/a.py": [[1, 9]]}}, fh)
         with open(cand, "w") as fh:
-            json.dump([finding("yellow", "src/a.py", 2, "swallowed error", hunter="silent-failures")], fh)
+            cited = dict(finding("yellow", "src/a.py", 2, "swallowed error", hunter="silent-failures"),
+                         votes=[{"vote": "yes", "cite": "src/a.py:2"}] * 3)
+            json.dump([cited], fh)
         base = ["--ledger", self.path]
         with helpers.quiet() as (out, _):
             self.assertEqual(tally.main(base + ["rounds", "start", "--base", "b", "--head", "h",

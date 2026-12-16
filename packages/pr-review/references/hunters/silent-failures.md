@@ -16,3 +16,5 @@ For each candidate say what fails, what the user or operator sees instead,
 and how the code should surface it.
 
 Output: candidates per [../findings.md](../findings.md), `hunter: "silent-failures"`.
+Give every candidate a `class` (the kind of mistake, a few words); reuse a class
+already in the raised list.

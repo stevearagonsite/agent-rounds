@@ -15,3 +15,5 @@ Report only violations you can quote: every candidate's `why` cites the rule
 (file and the exact sentence). No rule, no finding.
 
 Output: candidates per [../findings.md](../findings.md), `hunter: "compliance"`.
+Give every candidate a `class` (the kind of mistake, a few words); reuse a class
+already in the raised list.

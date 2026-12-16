@@ -60,16 +60,23 @@ its merged settings here). The ledger keeps it for the later calls.
    - `security-review` always; only findings on diff lines count.
    - `react-doctor` only when the review range touches `.tsx` files.
    - `spec` when the branch carries an OpenSpec change.
-4. **Panel.** Every candidate goes to 3 independent voters
-   ([references/panel.md](references/panel.md)). Keep the yes-vote count in
-   `votes`. Without subagents you are the three voters, one pass after the
-   other; say so with `--panel sequential` in the next step.
+4. **Panel.** First merge duplicates (same class, same file, lines within
+   3): `python3 <skills>/pr-review/scripts/tally.py merge --in .pr-review/raw.json --out .pr-review/candidates.json`.
+   Then every candidate goes to 3 independent voters
+   ([references/panel.md](references/panel.md)); each answers `yes`, `no`
+   or `predates` with a `file:line` citation, kept in `votes` (no citation
+   = no). For each confirmed candidate with a class, sweep the diff for
+   other instances and list them in `instances`. Without subagents you are
+   the three voters, one pass after the other; say so with
+   `--panel sequential` in the next step.
 5. **Tally.** Write the voted candidates to `.pr-review/candidates.json`
    (git-ignored; a stray file in the worktree is untracked work) and run
    `python3 <skills>/pr-review/scripts/tally.py caps --in .pr-review/candidates.json --panel parallel|sequential`.
    It drops what the panel
    rejected, what is outside the round's diff lines, suppressed fingerprints
-   and repeats of answered findings, then applies the per-severity caps.
+   and repeats of answered findings, turns pre-existing defects into 🟣,
+   reports each class once with its instances, then applies the
+   per-severity caps.
 6. **Answer every open finding.** Fix it or answer it:
    ```sh
    python3 <skills>/pr-review/scripts/tally.py respond --id R1-2 --kind fixed --sha <commit> --note "..."

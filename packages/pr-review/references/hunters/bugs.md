@@ -21,3 +21,5 @@ Do not report:
 
 Every candidate names the input or state that produces the wrong result.
 Output: candidates per [../findings.md](../findings.md), `hunter: "bugs"`.
+Give every candidate a `class` (the kind of mistake, a few words); reuse a class
+already in the raised list.

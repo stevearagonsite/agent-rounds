@@ -14,7 +14,13 @@ A JSON array; one object per candidate:
     "title": "Discount applied twice when coupon and promo overlap",
     "why": "total() subtracts promo, then applyCoupon() subtracts it again",
     "suggestion": "Apply the promo once, in total()",
-    "votes": 3
+    "class": "double-discount",
+    "instances": [{"file": "src/cart/summary.ts", "line": 17}],
+    "votes": [
+      {"vote": "yes", "cite": "src/orders/total.ts:42"},
+      {"vote": "yes", "cite": "src/orders/total.ts:57"},
+      {"vote": "no", "cite": "src/orders/total.ts:40"}
+    ]
   }
 ]
 ```
@@ -22,7 +28,12 @@ A JSON array; one object per candidate:
 - `file` is repo-relative; `line` is the line in the head commit.
 - `title` is one sentence about the defect, not the fix. Title + file make
   the fingerprint, so keep titles stable across rounds.
-- `votes` is filled by the panel (0–3).
+- `class` names the kind of mistake in a few words (`pii-in-logs`,
+  `sql-injection`, `unchecked-fetch`): it drives the duplicate merge and the
+  class sweep. Hunters set it; reuse a class already in `tally.py raised`.
+- `instances` lists other places with the same class (the sweep fills it).
+- `votes` is filled by the panel: one answer per voter, each with a
+  `file:line` citation ([panel.md](panel.md)). A bare number is refused.
 - `tally.py caps` refuses the whole batch, naming each bad candidate by its
   index, when `sev`, `file` or `title` is missing or wrong, `votes` is not a
   whole number, or `line` is not one line number (a range `12-14` is not;

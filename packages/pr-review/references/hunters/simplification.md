@@ -15,3 +15,5 @@ Only report when the simpler version is obviously equivalent; include it in
 the bugs hunter's finding).
 
 Output: candidates per [../findings.md](../findings.md), `hunter: "simplification"`.
+Give every candidate a `class` (the kind of mistake, a few words); reuse a class
+already in the raised list.

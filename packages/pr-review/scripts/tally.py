@@ -13,6 +13,9 @@ Commands
                                       previous head, so only the new diff is
                                       reviewed. Exit 3 when the round cap is hit.
   replan --note TEXT                  record a rethink; the round cap restarts
+  merge --in RAW.json --out CANDIDATES.json
+                                      before the panel: candidates of the same class in the
+                                      same file within 3 lines are one defect; keep one
   caps --in FINDINGS.json [--panel parallel|sequential]
                                       panel threshold, diff scope, suppress list,
                                       dedupe and per-severity caps on the
@@ -194,6 +197,50 @@ def _as_int(value):
     return int(value)
 
 
+VOTE_KINDS = ("yes", "no", "predates")
+_CITE = re.compile(r"^\S+:\d+(?:-\d+)?$")
+NEAR_LINES = 3
+
+
+def _cited(vote, kind):
+    return (isinstance(vote, dict) and vote.get("vote") == kind
+            and bool(_CITE.match(str(vote.get("cite") or "").strip())))
+
+
+def count_votes(raw):
+    """(yes, predates) from the voters' answers; a vote without a file:line citation counts as no.
+
+    An integer is accepted from callers of the Ledger API (tests); the CLI requires the answers."""
+    votes = raw.get("votes", 0)
+    if isinstance(votes, list):
+        return sum(_cited(v, "yes") for v in votes), sum(_cited(v, "predates") for v in votes)
+    return _as_int(votes), 0
+
+
+def _class(raw):
+    value = raw.get("class")
+    return value.strip().lower() if isinstance(value, str) and value.strip() else None
+
+
+def merge_duplicates(candidates):
+    """Same class, same file, lines within NEAR_LINES: one defect seen by several hunters. Keep the first."""
+    out = []
+    for c in candidates:
+        cls, line = _class(c), c.get("line")
+        match = None
+        if cls and line is not None:
+            for o in out:
+                if (_class(o) == cls and norm_path(o.get("file")) == norm_path(c.get("file"))
+                        and o.get("line") is not None and abs(_as_int(o["line"]) - _as_int(line)) <= NEAR_LINES):
+                    match = o
+                    break
+        if match is None:
+            out.append(dict(c))
+        else:
+            match.setdefault("merged", []).append({"hunter": c.get("hunter"), "line": line, "title": c.get("title")})
+    return out
+
+
 def validate_candidates(findings):
     """Every problem in the hunters' output, by index; an empty list when all candidates are usable."""
     problems = []
@@ -206,11 +253,18 @@ def validate_candidates(findings):
         for key in ("file", "title"):
             if not isinstance(f.get(key), str) or not f[key].strip():
                 problems.append("[%d] %s is required" % (i, key))
-        try:
-            if _as_int(f.get("votes", 0)) < 0:
-                raise ValueError
-        except (TypeError, ValueError):
-            problems.append("[%d] votes must be a whole number, got %r" % (i, f.get("votes")))
+        votes = f.get("votes")
+        if not isinstance(votes, list) or not all(isinstance(v, dict) and v.get("vote") in VOTE_KINDS
+                                                  for v in votes):
+            problems.append("[%d] votes must list each voter's answer, {\"vote\": yes|no|predates, "
+                            "\"cite\": \"file:line\"}; a vote without a citation counts as no (got %r)"
+                            % (i, votes))
+        if f.get("class") is not None and not isinstance(f.get("class"), str):
+            problems.append("[%d] class must be a short name" % i)
+        for inst in f.get("instances") or []:
+            if not isinstance(inst, dict) or not isinstance(inst.get("file"), str):
+                problems.append("[%d] instances must be {\"file\", \"line\"} objects" % i)
+                break
         if f.get("line") is not None:
             try:
                 if _as_int(f["line"]) < 1:
@@ -329,7 +383,9 @@ class Ledger:
                 kept_by_sev[f["sev"]] += 1
         ordered = sorted(enumerate(findings), key=lambda p: (SEVERITIES.index(p[1]["sev"])
                                                              if p[1].get("sev") in SEVERITIES else 99,
-                                                             -int(p[1].get("votes", 0)), p[0]))
+                                                             -count_votes(p[1])[0], p[0]))
+        by_class = {f["class"]: f for f in rnd["findings"]
+                    if f.get("class") and f["status"] in ("open", "over-cap") and not f.get("response")}
         added = []
         for _, raw in ordered:
             if raw.get("sev") not in SEVERITIES:
@@ -337,14 +393,20 @@ class Ledger:
             f = {k: raw.get(k) for k in ("sev", "hunter", "file", "line", "title", "why", "suggestion")}
             f["file"] = norm_path(f["file"])
             f["line"] = _as_int(f["line"]) if f.get("line") is not None else None
-            f["votes"] = _as_int(raw.get("votes", 0))
+            f["votes"], predates = count_votes(raw)
+            f["class"] = _class(raw)
+            if raw.get("merged"):
+                f["merged"] = raw["merged"]
             f["fingerprint"] = raw.get("fingerprint") or fingerprint(f)
             if f["fingerprint"] in seen:
                 continue
             seen.add(f["fingerprint"])
-            if f["votes"] < min_votes:
+            if f["votes"] < min_votes and predates >= min_votes:
+                # the panel says the defect is real but older than this diff: debt, reported as purple
+                f["sev"], f["predates"], f["predates_votes"] = "purple", True, predates
+            if f["votes"] < min_votes and not f.get("predates"):
                 f["status"] = "rejected-by-panel"
-            elif not self._in_scope(rnd, f):
+            elif not (self._in_scope(rnd, f) or (f.get("predates") and f["file"] in rnd["files"])):
                 f["status"] = "out-of-scope"
             elif f["fingerprint"] in suppressed:
                 f["status"] = "suppressed"
@@ -355,8 +417,16 @@ class Ledger:
                 if f["fingerprint"] in answered_before:
                     # answered `fixed`, yet the panel confirms it again on this round's diff: the fix did not hold
                     f["reopens"] = answered_before[f["fingerprint"]]["id"]
+                self._sweep(rnd, f, raw.get("instances") or [])
+                primary = by_class.get(f["class"]) if f["class"] else None
                 cap = caps.get(f["sev"])
-                if cap is not None and kept_by_sev[f["sev"]] >= cap:
+                if primary is not None:
+                    # class sweep: one finding per class, every instance listed under it, one cap slot
+                    f["status"], f["merged_into"] = "merged", primary["id"]
+                    primary.setdefault("instances", []).append({"file": f["file"], "line": f.get("line"),
+                                                                "title": f["title"]})
+                    primary["instances"] += f.get("instances", [])
+                elif cap is not None and kept_by_sev[f["sev"]] >= cap:
                     f["status"] = "over-cap"
                 else:
                     f["status"] = "open"
@@ -365,7 +435,22 @@ class Ledger:
             f["response"] = None
             rnd["findings"].append(f)
             added.append(f)
+            if f["class"] and f["status"] in ("open", "over-cap") and f["class"] not in by_class:
+                by_class[f["class"]] = f
         return added
+
+    def _sweep(self, rnd, f, instances):
+        """Instances of the finding's class that the sweep found: keep those on the round's diff."""
+        kept, dropped = [], []
+        for inst in instances:
+            spot = {"file": norm_path(inst.get("file")), "line": inst.get("line")}
+            if spot["line"] is not None:
+                spot["line"] = _as_int(spot["line"])
+            (kept if self._in_scope(rnd, spot) else dropped).append(spot)
+        if kept:
+            f["instances"] = kept
+        if dropped:
+            f["instances_dropped"] = ["%s:%s" % (d["file"], d["line"]) for d in dropped]
 
     def raised(self):
         """Findings the panel kept (open), with their answer: what hunters must not raise under a new title."""
@@ -513,8 +598,14 @@ def render_markdown(led, s):
                                   resp.get("note", ""))
             if f.get("human_ack"):
                 rtext += " (accepted by %s: %s)" % (f["human_ack"]["by"], f["human_ack"]["note"])
+            title = f["title"]
+            if f.get("instances"):
+                title += " (also at %s)" % ", ".join("%s:%s" % (i["file"], i.get("line") or "")
+                                                    for i in f["instances"])
+            if f.get("predates"):
+                title += " (pre-existing)"
             out.append("| %s | %s | %s:%s | %s | %s |" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "",
-                                                       f["title"], rtext))
+                                                       title, rtext))
     serial = [str(r["n"]) for r in led.rounds if r.get("panel") == "sequential"]
     if serial:
         out += ["", "The panel ran sequentially (one agent voting three times) in round(s) %s." % ", ".join(serial)]
@@ -542,6 +633,9 @@ def build_parser():
     rp.add_argument("--scope-json", help="inject {files, lines} instead of asking git (tests, non-git sources)")
     p = sub.add_parser("replan")
     p.add_argument("--note", required=True)
+    p = sub.add_parser("merge")
+    p.add_argument("--in", dest="infile", required=True)
+    p.add_argument("--out", required=True)
     p = sub.add_parser("caps")
     p.add_argument("--in", dest="infile", required=True)
     p.add_argument("--panel", choices=PANEL_MODES, help="how the votes were taken (sequential = one agent, three passes)")
@@ -575,6 +669,16 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
+        if args.cmd == "merge":
+            with open(args.infile, encoding="utf-8") as fh:
+                raw = json.load(fh)
+            if isinstance(raw, dict):
+                raw = raw.get("findings", [])
+            merged = merge_duplicates(raw)
+            with open(args.out, "w", encoding="utf-8") as fh:
+                json.dump(merged, fh, indent=2, ensure_ascii=False)
+            print("%d candidates, %d after merging duplicates" % (len(raw), len(merged)))
+            return EXIT_OK
         led = Ledger(args.ledger or default_ledger_path(), args.config)
         if args.cmd == "rounds":
             if args.action == "start":

@@ -11,7 +11,8 @@ import tally
 
 
 def finding(**kw):
-    base = {"sev": "yellow", "hunter": "bugs", "file": "a.py", "line": 3, "title": "t", "votes": 3}
+    base = {"sev": "yellow", "hunter": "bugs", "file": "a.py", "line": 3, "title": "t",
+            "votes": [{"vote": "yes", "cite": "a.py:3"}] * 3}
     base.update(kw)
     return base
 
@@ -56,7 +57,7 @@ class CandidateInputTest(unittest.TestCase):
         self.assertEqual((code, saved), (0, 1))
 
     def test_numeric_strings_are_accepted(self):
-        code, err, saved = self.caps([finding(line="7", votes="2")])
+        code, err, saved = self.caps([finding(line="7")])
         self.assertEqual((code, saved), (0, 1))
 
 
