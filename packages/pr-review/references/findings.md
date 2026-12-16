@@ -71,5 +71,5 @@ Every `open` finding gets exactly one response:
 - `wontfix` + why the cost is not worth it. Not allowed for 🔴.
 - `deferred` + where it is tracked (ticket key or follow-up note). A 🔴
   answered `deferred` blocks convergence like an open one until a person
-  accepts it (`tally.py human-ack --by --note`, recorded as they said it).
+  accepts it (the `human-ack` command of `tally.py`, recorded as they said it).
   The agent never runs `human-ack` on its own judgment.
