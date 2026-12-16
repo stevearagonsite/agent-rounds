@@ -43,7 +43,9 @@ passes its merged settings here).
 4. **Panel.** Every candidate goes to 3 independent voters
    ([references/panel.md](references/panel.md)). Keep the yes-vote count in
    `votes`.
-5. **Tally.** `tally.py caps --in candidates.json` drops what the panel
+5. **Tally.** Write the voted candidates to `.pr-review/candidates.json`
+   (git-ignored; a stray file in the worktree is untracked work) and run
+   `tally.py caps --in .pr-review/candidates.json`. It drops what the panel
    rejected, what is outside the round's diff lines, suppressed fingerprints
    and repeats of answered findings, then applies the per-severity caps.
 6. **Answer every open finding.** Fix it or answer it:

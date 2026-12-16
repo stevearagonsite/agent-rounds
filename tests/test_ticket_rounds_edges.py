@@ -197,6 +197,11 @@ class ShellSafetyTest(unittest.TestCase):
                 m = bad.search(fh.read())
             self.assertIsNone(m, "%s: %s" % (os.path.basename(path), m and m.group(0)))
 
+    def test_review_work_files_live_in_ignored_folders(self):
+        # the stamp refuses untracked files, so review artifacts must not land in the worktree root
+        with open(os.path.join(helpers.REVIEW, "SKILL.md"), encoding="utf-8") as fh:
+            self.assertNotRegex(fh.read(), r"--in candidates\.json")
+
     def test_contract_defines_failures(self):
         for name in ("contract.md", "_template.md"):
             with open(os.path.join(helpers.TICKET, "references", "trackers", name), encoding="utf-8") as fh:
