@@ -74,6 +74,15 @@ class NoBlockedStateTest(unittest.TestCase):
         self.assertEqual(settings.validate(cfg), [])
         self.assertEqual(settings.move_decision(cfg, "Doing", "blocked"), ("label", "blocked"))
 
+    def test_the_label_follows_the_same_rules_as_a_move(self):
+        # a done ticket is left alone and an unknown state is reported, with or without a blocked state
+        layer = json.loads(json.dumps(CUSTOM))
+        layer["tracker"]["states"]["blocked"] = None
+        cfg = cfg_with(self, layer)
+        self.assertEqual(settings.move_decision(cfg, "Released", "blocked")[0], "skip")
+        self.assertEqual(settings.move_decision(cfg, "Done", "blocked")[0], "skip")
+        self.assertEqual(settings.move_decision(cfg, "Someday", "blocked")[0], "unknown")
+
 
 class FakeTrackerWalkTest(unittest.TestCase):
     """The core's moves, applied to a tracker with its own workflow, never go back."""

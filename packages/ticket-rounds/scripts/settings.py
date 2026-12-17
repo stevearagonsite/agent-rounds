@@ -257,8 +257,6 @@ def move_decision(cfg, current, target):
     if target not in STAGES + ("blocked",):
         raise SettingsError("unknown target '%s'" % target)
     states = cfg["tracker"]["states"]
-    if target == "blocked" and not states.get("blocked"):
-        return "label", cfg["tracker"].get("labels", {}).get("blocked", "blocked")
     cur = stage_of(cfg, current)
     if cur is None:
         return "unknown", ("tracker state '%s' is not in tracker.states nor tracker.states.aliases; add it to "
@@ -267,6 +265,8 @@ def move_decision(cfg, current, target):
         return "skip", "already %s (%s)" % (cur, current)
     if cur == "done":
         return "skip", "already done (%s)" % current
+    if target == "blocked" and not states.get("blocked"):
+        return "label", cfg["tracker"].get("labels", {}).get("blocked", "blocked")
     if target == "blocked" or cur == "blocked":
         return "move", states[target]
     if RANK[cur] > RANK[target]:
