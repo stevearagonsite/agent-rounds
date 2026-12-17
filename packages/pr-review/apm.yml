@@ -16,6 +16,7 @@ targets:
   - grok-build
   - grok-bot
   - hermes
+  - pi
   - agent-skills
 includes:
   - SKILL.md

@@ -3,6 +3,7 @@
 Una sección por paquete. Cada versión se publica con un tag
 `<paquete>_v<versión>` (ver el README). Los tres paquetes salen juntos:
 `ticket-rounds` instala `pr-review` y `spec-plan` del mismo commit.
+Los tres declaran los mismos targets de APM; desde 0.2.0 incluyen `pi`.
 
 ## ticket-rounds 0.2.0
 
