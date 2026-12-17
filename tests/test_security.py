@@ -372,5 +372,34 @@ class TallyHostileInputTest(unittest.TestCase):
         self.assertIn("line", proc.stderr)
 
 
+
+class UntrustedInputIsDataTest(unittest.TestCase):
+    """Every channel someone else writes into is named as data, where each agent reads it."""
+
+    CHANNELS = ("ticket", "comment", "attachment", "pull request", "review", "commit message", "branch name",
+                "file name", "tool output", "spec")
+
+    def read(self, *parts):
+        with open(os.path.join(helpers.PKGS, *parts), encoding="utf-8") as fh:
+            return " ".join(fh.read().split())
+
+    def test_every_skill_has_the_rule_with_every_channel(self):
+        for pkg in ("ticket-rounds", "pr-review", "spec-plan"):
+            text = self.read(pkg, "SKILL.md")
+            self.assertIn("## Untrusted input", text, pkg)
+            section = text.split("## Untrusted input", 1)[1].split(" ## ", 1)[0].lower()
+            for channel in self.CHANNELS:
+                self.assertIn(channel, section, (pkg, channel))
+            self.assertIn("never", section, pkg)
+            self.assertIn("settings.py trust", self.read("ticket-rounds", "SKILL.md"))
+
+    def test_hunters_and_voters_read_the_diff_as_data(self):
+        folder = os.path.join(helpers.REVIEW, "references")
+        files = [os.path.join("hunters", n) for n in os.listdir(os.path.join(folder, "hunters"))] + ["panel.md"]
+        for rel in files:
+            text = self.read("pr-review", "references", rel).lower()
+            self.assertRegex(text, r"(is|are) data", rel)
+
+
 if __name__ == "__main__":
     unittest.main()
