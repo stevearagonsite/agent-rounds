@@ -29,6 +29,10 @@ Usage:
   settings.py branch --key K [--lane L] (--title-file F | --title T)
                                        branch name from tracker.branch_pattern; the key must match
                                        tracker.key_pattern, the slug is [a-z0-9-] only
+  settings.py trust [--show]           commands, environment variable names and tracker adapters
+                                       the repo brings; without --show the developer, at a terminal,
+                                       trusts them (an agent never does). Until then preflight fails
+                                       and the scripts do not run them
 Options: --repo DIR (default: git top level or cwd), --user-config PATH
 """
 
@@ -292,6 +296,143 @@ def branch_name(cfg, key, lane, title):
     return name
 
 
+# -- trust: what a repo can make this machine run ---------------------------
+#
+# The repo layer and the repo's extensions come with a clone. Commands they
+# define (and the environment variable names they pick, which decide what
+# secret goes where) run only after the developer has read them and run
+# `settings.py trust` at a terminal. A pull that changes any of them needs
+# trust again (the digest no longer matches).
+
+def _guarded_key(key):
+    return key in ("command", "cmd") or key.endswith("_cmd") or key.endswith("_env")
+
+
+def _guarded(value, path=""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            sub = "%s.%s" % (path, key) if path else key
+            if _guarded_key(key) and item not in (None, ""):
+                yield sub, item
+            else:
+                yield from _guarded(item, sub)
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            yield from _guarded(item, "%s[%d]" % (path, i))
+
+
+def trust_file():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "ticket-rounds", "trusted-repos.json")
+
+
+def _trust_root(repo):
+    from journal import shared_root  # one trust for the main checkout and all its worktrees
+    return os.path.realpath(shared_root(repo))
+
+
+def repo_items(repo=None):
+    """Commands, environment variable names and tracker adapters the repo brings, sorted."""
+    import hashlib
+    repo = repo or repo_root()
+    items = []
+    path = os.path.join(repo, REPO_CONFIG)
+    data = _read_json(path) if os.path.isfile(path) else {}
+    for key, value in _guarded(data):
+        items.append({"source": REPO_CONFIG, "key": key, "value": value})
+    ext = data.get("extensions_dir") or _read_json(DEFAULTS_PATH)["extensions_dir"]
+    trackers = os.path.join(repo, ext, "trackers")
+    if isinstance(ext, str) and os.path.isdir(trackers):
+        for name in sorted(os.listdir(trackers)):
+            full = os.path.join(trackers, name)
+            if name.endswith(".md") and os.path.isfile(full):
+                with open(full, "rb") as fh:
+                    body = fh.read()
+                items.append({"source": "%s/trackers/%s" % (ext.rstrip("/"), name),
+                              "key": "extensions/trackers/%s" % name,
+                              "value": "adapter, sha256 %s" % hashlib.sha256(body).hexdigest()[:16]})
+    return sorted(items, key=lambda i: (i["source"], i["key"]))
+
+
+def _digest(items):
+    import hashlib
+    return hashlib.sha256(json.dumps(items, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _read_trust():
+    try:
+        with open(trust_file(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def trust_state(repo=None):
+    """("none" | "trusted" | "untrusted", items, digest)."""
+    repo = repo or repo_root()
+    items = repo_items(repo)
+    if not items:
+        return "none", items, None
+    digest = _digest(items)
+    return ("trusted" if _read_trust().get(_trust_root(repo)) == digest else "untrusted"), items, digest
+
+
+def trust(repo=None):
+    """Record the repo's current commands as reviewed by the developer."""
+    repo = repo or repo_root()
+    state, items, digest = trust_state(repo)
+    if state == "none":
+        return state
+    data = _read_trust()
+    data[_trust_root(repo)] = digest
+    path = trust_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, sort_keys=True)
+    os.replace(tmp, path)
+    return "trusted"
+
+
+def from_untrusted_repo(repo, user_config, dotted):
+    """True when the effective value of `dotted` comes from the repo layer and the repo is not trusted."""
+    def lookup(data):
+        try:
+            value = get(data, dotted)
+        except SettingsError:
+            return None
+        return value if value not in (None, "") else None
+    found = {name: lookup(data) for name, _, data in layers(repo, user_config)}
+    if found.get("user") is not None or found.get("repo") is None:
+        return False
+    return trust_state(repo)[0] == "untrusted"
+
+
+def trust_cli(repo, show):
+    state, items, _ = trust_state(repo)
+    for item in items:
+        print("%s  %s = %s" % (item["source"], item["key"], json.dumps(item["value"], ensure_ascii=False)))
+    if state == "none":
+        print("trust: this repo brings no commands")
+        return 0
+    if show:
+        print("trust: %s" % state)
+        return 0 if state == "trusted" else 1
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("settings: trust needs the developer at a terminal; an agent never runs it", file=sys.stderr)
+        return 1
+    name = os.path.basename(_trust_root(repo))
+    answer = input("These commands will run on this machine. Type the repo folder name (%s) to trust them: "
+                   % name)
+    if answer.strip() != name:
+        print("settings: not trusted", file=sys.stderr)
+        return 1
+    trust(repo)
+    print("trust: trusted")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ticket-rounds layered settings")
     ap.add_argument("--repo")
@@ -316,8 +457,12 @@ def main(argv=None):
     title = p.add_mutually_exclusive_group(required=True)
     title.add_argument("--title")
     title.add_argument("--title-file", help="file with the ticket title, or - for stdin")
+    p = sub.add_parser("trust", help="the developer, at a terminal, accepts the commands this repo brings")
+    p.add_argument("--show", action="store_true", help="list them and say whether they are trusted")
     args = ap.parse_args(argv)
     try:
+        if args.cmd == "trust":
+            return trust_cli(args.repo or repo_root(), args.show)
         if args.cmd == "show" and args.layers:
             for name, path, _ in layers(args.repo, args.user_config):
                 print("%-8s %s" % (name, os.path.relpath(path) if name == "repo" else path))

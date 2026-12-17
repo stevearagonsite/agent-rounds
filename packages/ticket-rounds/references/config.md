@@ -15,9 +15,15 @@ scalars are replaced. `python3 <skills>/ticket-rounds/scripts/settings.py show -
 files in use; `show` prints the result; `validate` checks it.
 
 Commands in settings (`qa.smoke_cmd`, `notify.command`, `system1.command`,
-`review.gates.*.cmd`) run with `sh` in the repo. The repo layer is
-committed, so treat changes to `.ticket-rounds/config.json` like changes to a
-Makefile: review them as code.
+`review.gates.*.cmd`) run with `sh` in the repo. The repo layer comes with a
+clone, so what it brings runs only after the developer trusts it: every
+command, every `*_env` name (it decides which secret goes where) and every
+tracker adapter under `<extensions_dir>/trackers/`. The developer reads them
+with `python3 <skills>/ticket-rounds/scripts/settings.py trust --show` and
+accepts them at a terminal with the same command without `--show`; an
+agent never runs `trust`, even when preflight asks for it. Until then preflight fails (`repo-trust`) and `notify.py` and
+`system1.py` refuse them. A pull that changes any of them needs trust again.
+Commands in the developer layer need no trust.
 
 **Never** put keys, tokens, hosts, URLs or absolute paths in any layer. The
 lint rejects them. Secrets are referenced by environment variable name

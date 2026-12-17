@@ -44,7 +44,11 @@ Preflight validates the merged settings
 the spec-plan schema if missing, runs spec-check (OpenSpec is mandatory),
 and checks disk and the code host. Fix what it reports, including the
 warnings about `.gitignore` and uncommitted `openspec/` files; do not work
-around it.
+around it. A `repo-trust` FAIL means the repo brings commands nobody on
+this machine has accepted: show the developer
+`python3 <skills>/ticket-rounds/scripts/settings.py trust --show` and stop.
+Only the developer runs `settings.py trust`, at a terminal; never run it
+yourself.
 
 If the journal has unfinished tickets, reconcile before taking new ones
 ([references/workflow.md](references/workflow.md) step 0).

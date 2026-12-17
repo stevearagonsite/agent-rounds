@@ -95,6 +95,15 @@ def main(argv=None):
     import settings as settings_mod
     args = build_parser().parse_args(argv)
     cfg = settings_mod.load(args.repo, args.user_config)["notify"]
+    repo = args.repo or settings_mod.repo_root()
+    if cfg.get("adapter") in ("command", "webhook"):
+        untrusted = [k for k in ("notify.command", "notify.webhook_env")
+                     if settings_mod.from_untrusted_repo(repo, args.user_config, k)]
+        if untrusted:
+            print(json.dumps({"sent": False, "adapter": cfg.get("adapter"),
+                              "error": "%s comes from the repo and is not trusted (settings.py trust --show)"
+                                       % ", ".join(untrusted)}))
+            return 1
     res = send(cfg, args.event, args.tier, args.key, read_message(args))
     print(json.dumps(res))
     return 0 if res.get("sent") or "reason" in res else 1

@@ -3,6 +3,8 @@
 
 Blocking checks (any failure exits 1 and the queue does not start):
   settings     merged settings pass the JSON Schema, the lint and the semantic checks
+  repo-trust   commands the repo brings (repo layer, its tracker adapters) were trusted
+               by the developer with `settings.py trust`; nothing of theirs runs before
   tracker      the configured adapter exists and has a valid frontmatter
   tracker-auth the adapter's `whoami_cmd` answers (only when the adapter has one)
   spec-plan    the sibling spec-plan skill is installed; its schema is installed
@@ -76,9 +78,12 @@ def code_host(repo):
     return True, "gh logged in to %s" % host
 
 
-def whoami(repo, info, add, warnings):
-    """Run the adapter's whoami_cmd; without one, warn and go on."""
-    if info.get("whoami_cmd"):
+def whoami(repo, info, add, warnings, trusted):
+    """Run the adapter's whoami_cmd; without one, warn and go on. A repo's own adapter runs only once trusted."""
+    packaged = os.path.dirname(os.path.realpath(info["path"])) == os.path.realpath(tracker_check.PKG_TRACKERS)
+    if info.get("whoami_cmd") and not (packaged or trusted):
+        add("tracker-auth", False, "not run: the repo's adapter is not trusted yet (see repo-trust)")
+    elif info.get("whoami_cmd"):
         try:
             proc = subprocess.run(["sh", "-c", info["whoami_cmd"]], cwd=repo, capture_output=True, text=True,
                                   timeout=30)
@@ -129,6 +134,15 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
         cfg, broken = None, [str(exc)]
         problems = broken
     add("settings", not problems, "ok" if not problems else "; ".join(problems))
+    try:
+        trust, items, _ = settings_mod.trust_state(repo)
+    except (settings_mod.SettingsError, OSError) as exc:
+        trust, items = "untrusted", [{"source": "?", "key": str(exc)}]
+    add("repo-trust", trust != "untrusted",
+        {"none": "the repo brings no commands", "trusted": "%d repo command(s) trusted" % len(items)}.get(
+            trust, "the repo brings %d command(s) or adapter(s) not trusted yet (%s): the developer reads them "
+                   "with `settings.py trust --show` and trusts them at a terminal with `settings.py trust`; an "
+                   "agent never does" % (len(items), ", ".join(i["key"] for i in items))))
     if broken:  # wrong shapes or types: the other checks read these settings, fix them first
         return {"ok": False, "checks": checks, "warnings": warnings}
 
@@ -140,7 +154,7 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
             if info["missing"]:
                 warnings.append("tracker adapter lacks %s; those steps go to the report as manual commands"
                                 % ", ".join(info["missing"]))
-            whoami(repo, info, add, warnings)
+            whoami(repo, info, add, warnings, trust == "trusted")
         except (tracker_check.AdapterError, OSError) as exc:
             add("tracker", False, str(exc))
     else:

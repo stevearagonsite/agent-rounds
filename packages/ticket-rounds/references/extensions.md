@@ -10,7 +10,7 @@ optional.
 | `blocked.json` | paths agents must not touch, with the reason |
 | `deploy.md` | how a merge reaches each environment, and what to check after |
 | `rubrics/*.md` | review rubrics per path, read by pr-review's compliance hunter |
-| `trackers/<name>.md` | a project-specific tracker adapter (wins over the packaged one) |
+| `trackers/<name>.md` | a project-specific tracker adapter (wins over the packaged one; used only after `settings.py trust`, see [config.md](config.md)) |
 
 ## risk-tiers.json
 

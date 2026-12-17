@@ -8,6 +8,7 @@ from unittest import mock
 
 import helpers
 import preflight
+import settings
 import tracker_check
 
 ADAPTER = """---
@@ -32,13 +33,15 @@ class WhoamiTest(unittest.TestCase):
             fh.write("#!/bin/sh\nexit 0\n")
         os.chmod(gh, os.stat(gh).st_mode | stat.S_IEXEC)
         self.path = bindir + os.pathsep + os.environ["PATH"]
+        self.xdg = helpers.tempdir(self)  # the repo's own adapter runs only once the developer trusts it
 
     def adapter(self, caps="", cmd=None):
         with open(os.path.join(self.repo, ".ticket-rounds", "extensions", "trackers", "probe.md"), "w") as fh:
             fh.write(ADAPTER % (caps, "whoami_cmd: %s\n" % cmd if cmd else ""))
 
     def run_pf(self):
-        with mock.patch.dict(os.environ, {"PATH": self.path}):
+        with mock.patch.dict(os.environ, {"PATH": self.path, "XDG_CONFIG_HOME": self.xdg}):
+            settings.trust(self.repo)
             res = preflight.run(self.repo, "/nonexistent", os.path.dirname(helpers.TICKET),
                                 os.path.join(helpers.FAKE_BIN, "openspec"))
         return res, {c["id"]: c for c in res["checks"]}
