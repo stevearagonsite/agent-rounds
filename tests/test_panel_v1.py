@@ -117,6 +117,21 @@ class SweepAndHuntersAgreeTest(unittest.TestCase):
         self.assertEqual([(i["file"], i["line"]) for i in added[0]["instances"]], [("api/sync.py", 12)])
 
 
+class SweepKeepsSeverityTest(unittest.TestCase):
+    def test_a_red_of_the_class_never_hides_under_an_open_yellow(self):
+        # a second caps call in the same round (gate findings, or `caps []` first): the red stays a red
+        led = tally.Ledger(os.path.join(helpers.tempdir(self), "l.json"))
+        led.start_round("b", "h", files=FILES, lines={f: [[1, 60]] for f in FILES})
+        led.apply_caps([cand("api/orders.py", 13, "Logs the whole user object", "pii-in-logs")])
+        red = led.apply_caps([cand("api/sync.py", 12, "Logs the card number", "pii-in-logs", "red")])[0]
+        self.assertEqual((red["sev"], red["status"]), ("red", "open"))
+        self.assertEqual(led.summary()["counts"]["red"]["open"], 1)
+        later = led.apply_caps([cand("api/reports.py", 20, "Logs the card holder", "pii-in-logs", "red")])[0]
+        self.assertEqual((later["status"], later["merged_into"]), ("merged", red["id"]))
+        yellow = led.apply_caps([cand("api/pricing.py", 30, "Logs the user id", "pii-in-logs")])[0]
+        self.assertEqual(yellow["status"], "merged")  # a lighter instance still joins the class
+
+
 class CliRequiresCitedVotesTest(unittest.TestCase):
     def test_a_bare_vote_count_is_refused(self):
         d = helpers.tempdir(self)

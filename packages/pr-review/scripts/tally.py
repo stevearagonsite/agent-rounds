@@ -485,6 +485,9 @@ class Ledger:
                     f["reopens"] = answered_before[f["fingerprint"]]["id"]
                 self._sweep(rnd, f, raw.get("instances") or [])
                 primary = by_class.get(f["class"]) if f["class"] else None
+                if primary is not None and SEVERITIES.index(f["sev"]) < SEVERITIES.index(primary["sev"]):
+                    primary = None  # a heavier instance never hides under a lighter finding: it leads the class
+                    by_class.pop(f["class"])
                 cap = caps.get(f["sev"])
                 if primary is not None:
                     # class sweep: one finding per class, every instance listed under it, one cap slot
