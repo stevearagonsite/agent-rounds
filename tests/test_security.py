@@ -146,6 +146,7 @@ class RepoLayerNeedsOptInTest(unittest.TestCase):
                 text = " ".join(fh.read().split())
             self.assertIn("settings.py trust --show", text, rel)
             self.assertRegex(text, r"(never run it yourself|an agent never runs `trust`)", rel)
+            self.assertRegex(text, r"[Tt]rusting a repo (also )?means running its code, its tests included", rel)
 
 
 

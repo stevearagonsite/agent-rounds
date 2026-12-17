@@ -48,7 +48,7 @@ around it. A `repo-trust` FAIL means the repo brings commands nobody on
 this machine has accepted: show the developer
 `python3 <skills>/ticket-rounds/scripts/settings.py trust --show` and stop.
 Only the developer runs `settings.py trust`, at a terminal; never run it
-yourself.
+yourself. Trusting a repo means running its code, its tests included.
 
 If the journal has unfinished tickets, reconcile before taking new ones
 ([references/workflow.md](references/workflow.md) step 0).

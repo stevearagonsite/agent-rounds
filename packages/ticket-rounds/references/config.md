@@ -23,7 +23,8 @@ with `python3 <skills>/ticket-rounds/scripts/settings.py trust --show` and
 accepts them at a terminal with the same command without `--show`; an
 agent never runs `trust`, even when preflight asks for it. Until then preflight fails (`repo-trust`) and `notify.py` and
 `system1.py` refuse them. A pull that changes any of them needs trust again.
-Commands in the developer layer need no trust.
+Commands in the developer layer need no trust. Trusting a repo means
+running its code, its tests included (`qa.smoke_cmd`, `review.gates.*.cmd`).
 
 **Never** put keys, tokens, hosts, URLs or absolute paths in any layer. The
 lint rejects them. Secrets are referenced by environment variable name
