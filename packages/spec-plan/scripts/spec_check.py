@@ -20,7 +20,7 @@ Usage: spec_check.py [--root DIR] [--min-cli 2.1.0] [--expect-schema NAME] [--op
        spec_check.py [--min-cli 2.1.0] --archive-check NAME  try `openspec archive NAME` on a copy of openspec/
 --root defaults to the git top level of the current directory.
 The binary comes from --openspec-bin, else $OPENSPEC_BIN, else `openspec` in PATH. It may be a path
-(spaces allowed) or a command with arguments, for example "npx -y @fission-ai/openspec@latest".
+(spaces allowed) or a command with arguments, for example "npx -y @fission-ai/openspec@2.4.1".
 Use --exec for every other OpenSpec call (validate in the stamp, the spec gate), so the version that
 was checked is the one that runs.
 """
@@ -43,8 +43,9 @@ import yaml_lite  # noqa: E402
 DEFAULT_MIN_CLI = "2.1.0"
 
 
-INSTALL_HINT = ("install OpenSpec %s or later: `npm install -g @fission-ai/openspec@latest`, or without a global "
-                "install set OPENSPEC_BIN=\"npx -y @fission-ai/openspec@latest\"")
+TESTED_CLI = "2.4.1"  # the newest OpenSpec these skills were tested with; suggested pinned, never @latest
+INSTALL_HINT = ("install OpenSpec %s or later, pinned: `npm install -g @fission-ai/openspec@" + TESTED_CLI + "`, or "
+                "without a global install set OPENSPEC_BIN=\"npx -y @fission-ai/openspec@" + TESTED_CLI + "\"")
 _VERSION = r"v?(\d+)\.(\d+)(?:\.(\d+))?(-[0-9A-Za-z.-]+)?"
 _CAPABILITY = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 

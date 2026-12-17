@@ -401,5 +401,26 @@ class UntrustedInputIsDataTest(unittest.TestCase):
             self.assertRegex(text, r"(is|are) data", rel)
 
 
+
+class PinnedToolsTest(unittest.TestCase):
+    """A tool the skills install or suggest runs at a tested version, never whatever was published last."""
+
+    def test_npx_and_npm_suggestions_name_an_exact_version(self):
+        import re
+        spec = re.compile(r"(?:npx -y|npm install -g|npm i -g)\s+(@?[A-Za-z0-9._/-]+?)(?:@([^\s`\"']+))?[\s`\"']")
+        found = 0
+        for root, _, files in os.walk(helpers.PKGS):
+            for name in files:
+                if not name.endswith((".md", ".py", ".json", ".yml", ".yaml")):
+                    continue
+                with open(os.path.join(root, name), encoding="utf-8") as fh:
+                    text = fh.read()
+                self.assertNotRegex(text, r"[A-Za-z0-9_-]@latest", name)
+                for pkg, version in spec.findall(text):
+                    found += 1
+                    self.assertRegex(version or "", r"^\d+\.\d+\.\d+$", "%s: %s unpinned" % (name, pkg))
+        self.assertGreater(found, 3)
+
+
 if __name__ == "__main__":
     unittest.main()

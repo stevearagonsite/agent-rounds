@@ -32,7 +32,7 @@ these checks works. The binary can be overridden with `--openspec-bin` or
 ## When it fails
 
 - `cli`: install or upgrade the OpenSpec CLI (the message says how; with
-  npx and no global install, set `OPENSPEC_BIN="npx -y @fission-ai/openspec@latest"`).
+  npx and no global install, set `OPENSPEC_BIN="npx -y @fission-ai/openspec@2.4.1"`, an exact version, never `@latest`).
 - `config` / `schema_ref` / `context`: run `python3 <skills>/spec-plan/scripts/install_schema.py` from the repo; it
   creates what is missing and prints what it will not overwrite.
 - `schema_valid`: the CLI's own message names the problem (often a missing

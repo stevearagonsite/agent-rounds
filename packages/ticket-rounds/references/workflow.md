@@ -9,7 +9,7 @@ Shorthands used below; write them out in full when you run a command:
 - `OS` = `python3 <skills>/spec-plan/scripts/spec_check.py --min-cli <spec.min_cli_version> --exec`:
   every OpenSpec call goes through it (`OS validate --all --strict`), so the
   CLI that preflight checked is the one that runs. The CLI comes from
-  `OPENSPEC_BIN` (a path, or a command such as `npx -y @fission-ai/openspec@latest`)
+  `OPENSPEC_BIN` (a path, or a command such as `npx -y @fission-ai/openspec@2.4.1`; pin a version)
   or `openspec` in `PATH`; set `OPENSPEC_BIN` the same way in every session.
 
 `<skills>` is the folder that holds the installed skills. **Main** means

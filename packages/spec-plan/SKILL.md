@@ -59,9 +59,9 @@ python3 <skills>/spec-plan/scripts/spec_check.py --min-cli 2.1.0
 ```
 
 The CLI is `OPENSPEC_BIN` (a path, or a command such as
-`npx -y @fission-ai/openspec@latest`), else `openspec` in `PATH`. Run every
-other OpenSpec command through the same check, so the version that passed
-is the one that runs:
+`npx -y @fission-ai/openspec@2.4.1`, pinned: never `@latest`), else
+`openspec` in `PATH`. Run every other OpenSpec command through the same
+check, so the version that passed is the one that runs:
 
 ```sh
 python3 <skills>/spec-plan/scripts/spec_check.py --exec validate --all --strict
