@@ -221,10 +221,14 @@ class _Refused:
 
 
 def _file_logger(repo):
-    from journal import shared_root  # the log is shared by every worktree, like the journal
-    path = os.path.join(shared_root(repo), ".ticket-rounds", "system1.jsonl")
+    from journal import shared_root, state_path  # the log is shared by every worktree, like the journal
 
     def write(entry):
+        try:
+            path = state_path(shared_root(repo), ".ticket-rounds", "system1.jsonl")
+        except OSError as exc:
+            print("system1: not logged: %s" % exc, file=sys.stderr)
+            return
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(dict(entry, at=_dt.datetime.now(_dt.timezone.utc).isoformat())) + "\n")

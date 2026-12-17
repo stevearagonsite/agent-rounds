@@ -287,9 +287,24 @@ def validate_candidates(findings):
     return problems
 
 
+def _check_ledger_place(path):
+    """The ledger is this machine's record of the review: never a file or a folder that came with the code."""
+    folder = os.path.dirname(os.path.abspath(path))
+    for p in (folder, path, path + ".tmp"):
+        if os.path.islink(p):
+            raise TallyError("%s is a symlink; the ledger is written only inside the repo (remove it)" % p)
+    if os.path.isfile(path):
+        proc = subprocess.run(["git", "ls-files", "--error-unmatch", "--", os.path.basename(path)], cwd=folder,
+                              capture_output=True, text=True)
+        if proc.returncode == 0:
+            raise TallyError("%s is tracked by git: it came with the branch, not from this review. Remove it "
+                             "from the branch (git rm --cached) and keep .pr-review/ ignored" % path)
+
+
 class Ledger:
     def __init__(self, path, config_path=None):
         self.path = path
+        _check_ledger_place(path)
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as fh:
                 self.data = json.load(fh)
@@ -313,6 +328,7 @@ class Ledger:
         return self.rounds[-1]
 
     def save(self):
+        _check_ledger_place(self.path)
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:

@@ -36,7 +36,7 @@ sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from journal import shared_root  # noqa: E402
+from journal import UnsafePath, shared_root, state_path  # noqa: E402
 
 
 class StampError(Exception):
@@ -52,7 +52,7 @@ def git(args, cwd):
 
 def stamps_dir(repo):
     """Stamps are shared by every worktree, like the journal."""
-    return os.path.join(shared_root(repo), ".ticket-rounds", "stamps")
+    return state_path(shared_root(repo), ".ticket-rounds", "stamps")
 
 
 def run_check(name, cmd, cwd):
@@ -152,7 +152,7 @@ def stamp(repo, rev, review_summary, runs, key=None, db=None):
         "reasons": reasons,
     }
     os.makedirs(stamps_dir(repo), exist_ok=True)
-    with open(os.path.join(stamps_dir(repo), sha + ".json"), "w", encoding="utf-8") as fh:
+    with open(state_path(stamps_dir(repo), sha + ".json"), "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
     return data
@@ -247,7 +247,7 @@ def main(argv=None):
             data = find_stamp(repo, sha)
             print(json.dumps(data, indent=2) if data else "no stamp for %s" % sha[:12])
             return 0 if data else 1
-    except StampError as exc:
+    except (StampError, UnsafePath) as exc:
         print("quality_stamp: %s" % exc, file=sys.stderr)
         return 2
     return 2

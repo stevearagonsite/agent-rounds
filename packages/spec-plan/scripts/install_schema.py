@@ -98,6 +98,12 @@ def install(root, specs_lang="en", tracker_lang="es", dry_run=False):
     if is_skill_folder(root):
         return {"ok": False, "root": root, "dry_run": dry_run, "actions": [],
                 "problems": ["%s is a skill folder; run from the repo (or pass --root <repo>)" % root]}
+    links = [rel for rel in ("openspec", os.path.join("openspec", "schemas"),
+                             os.path.join("openspec", "schemas", SCHEMA_NAME), os.path.join("openspec", "config.yaml"))
+             if os.path.islink(os.path.join(root, rel))]
+    if links:  # a clone could point them anywhere on disk
+        return {"ok": False, "root": root, "dry_run": dry_run, "actions": [],
+                "problems": ["%s is a symlink; nothing is written through it (make it a real folder)" % links[0]]}
     dest = os.path.join(root, "openspec", "schemas", SCHEMA_NAME)
     if not os.path.isdir(dest):
         actions.append("copy schema to openspec/schemas/%s/" % SCHEMA_NAME)

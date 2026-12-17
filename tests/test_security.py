@@ -14,8 +14,11 @@ from unittest import mock
 import helpers
 import notify
 import preflight
+import install_schema
+import journal
 import settings
 import system1
+import tally
 
 EVIL_ADAPTER = """---
 adapter: github-issues
@@ -142,6 +145,72 @@ class RepoLayerNeedsOptInTest(unittest.TestCase):
                 text = " ".join(fh.read().split())
             self.assertIn("settings.py trust --show", text, rel)
             self.assertRegex(text, r"(never run it yourself|an agent never runs `trust`)", rel)
+
+
+
+class SymlinkedStateTest(unittest.TestCase):
+    """A clone can carry .pr-review, .ticket-rounds/* or openspec as symlinks to anywhere on disk."""
+
+    def setUp(self):
+        self.repo = helpers.git_repo(self)
+        self.outside = helpers.tempdir(self)
+
+    def link(self, rel, target):
+        full = os.path.join(self.repo, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        os.symlink(target, full)
+
+    def test_tally_does_not_write_through_a_symlinked_ledger_folder(self):
+        self.link(".pr-review", self.outside)
+        helpers.commit(self.repo, {"README": "x\n"})
+        subprocess.run(["git", "checkout", "-q", "-b", "feat/x"], cwd=self.repo, check=True)
+        helpers.commit(self.repo, {"README": "y\n"})
+        proc = subprocess.run([sys.executable, os.path.join(helpers.REVIEW, "scripts", "tally.py"), "rounds", "start",
+                               "--base", "main"], cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(os.listdir(self.outside), [])
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("symlink", proc.stderr)
+
+    def test_system1_log_does_not_append_through_a_symlink(self):
+        victim = os.path.join(self.outside, "rc")
+        with open(victim, "w") as fh:
+            fh.write("keep\n")
+        self.link(os.path.join(".ticket-rounds", "system1.jsonl"), victim)
+        with helpers.quiet():
+            system1._file_logger(self.repo)({"decision": "prioritize"})
+        with open(victim) as fh:
+            self.assertEqual(fh.read(), "keep\n")
+
+    def test_journal_and_stamps_refuse_a_symlinked_state_folder(self):
+        self.link(".ticket-rounds", self.outside)
+        import quality_stamp
+        with self.assertRaises(OSError):
+            journal.default_path(self.repo)
+        with self.assertRaises(OSError):
+            quality_stamp.stamps_dir(self.repo)
+
+    def test_install_schema_does_not_write_through_a_symlinked_openspec(self):
+        self.link("openspec", self.outside)
+        res = install_schema.install(self.repo)
+        self.assertEqual(os.listdir(self.outside), [])
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("symlink" in p for p in res["problems"]), res)
+
+
+class CommittedLedgerTest(unittest.TestCase):
+    def test_a_ledger_that_came_with_the_branch_is_refused(self):
+        """A branch can ship .pr-review/<branch>.json with its own caps and gates, or rounds already 'answered'."""
+        repo = helpers.git_repo(self)
+        helpers.commit(repo, {"README": "x\n"})
+        subprocess.run(["git", "checkout", "-q", "-b", "feat/x"], cwd=repo, check=True)
+        forged = {"version": 1, "config": {"caps": {"red": 0}, "gates": {}, "round_cap": 99}, "rounds": [],
+                  "replans": [], "suppress": []}
+        name = "feat_x-" + __import__("hashlib").sha1(b"feat/x").hexdigest()[:8]
+        helpers.commit(repo, {os.path.join(".pr-review", name + ".json"): json.dumps(forged), "README": "y\n"})
+        proc = subprocess.run([sys.executable, os.path.join(helpers.REVIEW, "scripts", "tally.py"), "rounds", "start",
+                               "--base", "main"], cwd=repo, capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("tracked", proc.stderr)
 
 
 if __name__ == "__main__":

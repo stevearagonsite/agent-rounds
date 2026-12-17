@@ -111,8 +111,23 @@ def shared_root(cwd=None):
         return os.path.abspath(cwd)
 
 
+class UnsafePath(OSError):
+    pass
+
+
+def state_path(root, *parts):
+    """root/parts, refusing a symlink anywhere below root: a clone can point its state folders anywhere on disk."""
+    path = root
+    for part in parts:
+        path = os.path.join(path, part)
+        if os.path.islink(path):
+            raise UnsafePath("%s is a symlink; queue state is written only inside the repo (remove it)"
+                             % os.path.relpath(path, root))
+    return path
+
+
 def default_path(cwd=None):
-    return os.path.join(shared_root(cwd), ".ticket-rounds", "journal.sqlite")
+    return state_path(shared_root(cwd), ".ticket-rounds", "journal.sqlite")
 
 
 class Journal:
