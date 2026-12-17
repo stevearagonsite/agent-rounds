@@ -22,8 +22,8 @@ the result: the summary, every finding with its response, and the gates.
   from them; do not rely on what an earlier session said.
 
 All state goes through `tally.py`; the ledger lives at
-`.pr-review/<branch>.json` in the repo or worktree (add `.pr-review/` to
-`.gitignore`). `python3 <skills>/pr-review/scripts/tally.py rounds` shows where a review stands.
+`.pr-review/<branch>.json` in the repo or worktree; git ignores the folder
+(tally writes a `.gitignore` in it). `python3 <skills>/pr-review/scripts/tally.py rounds` shows where a review stands.
 Links to `references/` below are relative to this skill's folder.
 
 Settings: `references/defaults.json`, overridable with `--config <file.json>`

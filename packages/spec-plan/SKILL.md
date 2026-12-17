@@ -86,15 +86,18 @@ includes the pointer, `apply.instruction` ends with `openspec archive`,
 
 ## Writing a change
 
-1. `openspec list --specs` — reuse an existing capability when the behavior
+`OS` below is `python3 <skills>/spec-plan/scripts/spec_check.py --exec`
+(the checked CLI, see spec-check).
+
+1. `OS list --specs` — reuse an existing capability when the behavior
    belongs there. Name new capabilities for the durable behavior, never for
    the work.
-2. `openspec new change <name> --schema spec-plan`, in the branch (or
+2. `OS new change <name> --schema spec-plan`, in the branch (or
    worktree) of the ticket, so the change is committed with the work.
-3. `openspec instructions specs --change <name>` prints where the file goes
+3. `OS instructions specs --change <name>` prints where the file goes
    (`openspec/changes/<name>/specs/<capability>/spec.md`) and its rules.
    Write it following [references/writing-specs.md](references/writing-specs.md).
-4. `openspec instructions tracker --change <name>`, then write `tracker.md`
+4. `OS instructions tracker --change <name>`, then write `tracker.md`
    (pointer only). Put the plan on the ticket in the tracker language: with
    ticket-rounds, through its tracker adapter (`comment`); without it, with
    whatever tool reaches your tracker, or hand the plan to the developer to

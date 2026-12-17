@@ -705,6 +705,7 @@ def build_parser():
     rp.add_argument("--base")
     rp.add_argument("--head")
     rp.add_argument("--change")
+    rp.add_argument("--config", dest="round_config", help="same as the global --config, for the first round")
     rp.add_argument("--ticket-file", help="the ticket's text, read as data")
     rp.add_argument("--scope-json", help="inject {files, lines} instead of asking git (tests, non-git sources)")
     p = sub.add_parser("replan")
@@ -755,7 +756,7 @@ def main(argv=None):
                 json.dump(merged, fh, indent=2, ensure_ascii=False)
             print("%d candidates, %d after merging duplicates" % (len(raw), len(merged)))
             return EXIT_OK
-        led = Ledger(args.ledger or default_ledger_path(), args.config)
+        led = Ledger(args.ledger or default_ledger_path(), args.config or getattr(args, "round_config", None))
         if args.cmd == "rounds":
             if args.action == "start":
                 files = lines = None

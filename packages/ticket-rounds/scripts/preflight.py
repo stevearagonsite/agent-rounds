@@ -171,8 +171,9 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
     add("repo-trust", trust != "untrusted",
         {"none": "the repo brings no commands", "trusted": "%d repo command(s) trusted" % len(items)}.get(
             trust, "the repo brings %d command(s) or adapter(s) not trusted yet (%s): the developer reads them "
-                   "with `settings.py trust --show` and trusts them at a terminal with `settings.py trust`; an "
-                   "agent never does" % (len(items), ", ".join(i["key"] for i in items))))
+                   "with `python3 %s trust --show` and trusts them at a terminal with the same command without "
+                   "--show; an agent never does" % (len(items), ", ".join(i["key"] for i in items),
+                                                    os.path.join(HERE, "settings.py"))))
     if broken:  # wrong shapes or types: the other checks read these settings, fix them first
         return {"ok": False, "checks": checks, "warnings": warnings}
 
@@ -221,12 +222,19 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
 
     pct = queue_state.free_disk_pct(repo)
     need = float(cfg["queue"]["min_free_disk_pct"])
-    add("disk", pct is not None and pct >= need, "%s%% free, minimum %s%%" % (pct, need))
+    add("disk", pct is not None and pct >= need, "%s%% free, minimum %s%% (queue.min_free_disk_pct; a machine "
+                                                 "setting, in the developer layer)" % (pct, need))
     add("code-host", *code_host(repo))
 
     if exclude_state(repo, cfg["extensions_dir"]):
         warnings.append("added the local state folders to .git/info/exclude (local to this clone, never committed)")
     warnings += ignore_warnings(repo, cfg["extensions_dir"])
+    layer = [p for p in (settings_mod.REPO_CONFIG, cfg["extensions_dir"]) if os.path.exists(os.path.join(repo, p))]
+    code, pending = _run(["git", "status", "--porcelain", "--"] + layer, repo) if layer else (1, "")
+    if code == 0 and pending:
+        warnings.append("the repo layer (%s) has files that are not committed: commit them onto %s before "
+                        "dispatching; worktrees start from origin/%s and would see no adapter or settings"
+                        % (", ".join(layer), cfg["repo"]["base_branch"], cfg["repo"]["base_branch"]))
     code, pending = _run(["git", "status", "--porcelain", "--", "openspec"], repo)
     if code == 0 and pending:
         warnings.append("openspec/ has files that are not committed: get them onto %s (a small pull request) "

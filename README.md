@@ -28,6 +28,41 @@ Desde un checkout local (desarrollo):
 apm install <ruta>/packages/ticket-rounds --target claude,codex,copilot
 ```
 
+## Primer uso
+
+En la raíz del repo donde vas a trabajar (`<skills>` es la carpeta donde
+APM dejó las skills, por ejemplo `.claude/skills`):
+
+1. Instalá `ticket-rounds` (ver arriba). Necesitás OpenSpec: o está en el
+   `PATH`, o exportás `OPENSPEC_BIN="npx -y @fission-ai/openspec@2.4.1"`
+   en cada sesión.
+2. Tracker: si es Linear, Jira, GitHub Issues o Trello, usá su adaptador.
+   Si no, copiá `<skills>/ticket-rounds/references/trackers/_template.md` a
+   `.ticket-rounds/extensions/trackers/<nombre>.md` y completalo.
+3. Escribí la config mínima en `.ticket-rounds/config.json`:
+   `{"tracker": {"adapter": "<nombre>"}}`. Los estados, las ramas y los
+   topes tienen defaults
+   ([config.md](packages/ticket-rounds/references/config.md)).
+4. Corré `python3 <skills>/ticket-rounds/scripts/preflight.py`. La primera
+   vez instala el schema de OpenSpec en `openspec/`.
+5. Si el repo trae comandos o un adaptador propio, preflight falla en
+   `repo-trust`. Leé lo que lista
+   `python3 <skills>/ticket-rounds/scripts/settings.py trust --show` y,
+   en tu terminal, aprobalo con `settings.py trust` (sin `--show`).
+   Aprobar es aceptar que ese código corra en tu máquina.
+6. Hacé commit de `.ticket-rounds/config.json`, `.ticket-rounds/extensions/`
+   y `openspec/` en la rama base. Los worktrees salen de `origin/<base>`:
+   sin ese commit no ven la config.
+7. Pedile al agente que trabaje la cola. Empieza con
+   `python3 <skills>/ticket-rounds/scripts/journal.py resume`, te muestra
+   tus tickets listos y espera a que elijas. Después sigue
+   [workflow.md](packages/ticket-rounds/references/workflow.md) hasta el PR.
+   Lo aprobás y mergeás vos; después el agente cierra el ticket.
+
+Un ticket chico de punta a punta son unos 70 comandos del agente. La
+mayoría (los del tracker, el journal y tally) son cortos y no necesitan
+que intervengas.
+
 ## Configurar
 
 Capas: defaults del paquete < `.ticket-rounds/config.json` del repo <

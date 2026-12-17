@@ -349,9 +349,12 @@ def repo_items(repo=None):
             if name.endswith(".md") and os.path.isfile(full):
                 with open(full, "rb") as fh:
                     body = fh.read()
+                cmd = re.search(r"^whoami_cmd:[ \t]*(.*)$", body.decode("utf-8", "replace"), re.M)
                 items.append({"source": "%s/trackers/%s" % (ext.rstrip("/"), name),
                               "key": "extensions/trackers/%s" % name,
-                              "value": "adapter, sha256 %s" % hashlib.sha256(body).hexdigest()[:16]})
+                              "value": "adapter: read the whole file, the agent follows its commands; whoami_cmd: "
+                                       "%s; sha256 %s" % (cmd.group(1).strip() if cmd else "none",
+                                                          hashlib.sha256(body).hexdigest()[:16])})
     return sorted(items, key=lambda i: (i["source"], i["key"]))
 
 

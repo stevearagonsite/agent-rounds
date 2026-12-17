@@ -45,6 +45,8 @@ Una sección por paquete. Cada versión se publica con un tag
 **Instalación**
 - Python 3.9 o posterior, solo stdlib.
 - Instalar `ticket-rounds` trae `pr-review` y `spec-plan`.
+- El README tiene una sección "Primer uso".
+- preflight avisa si la configuración del repo no está commiteada (los worktrees no la verían). Cada FAIL dice qué comando correr o qué ajuste cambiar.
 - Los scripts no dejan `__pycache__` en la skill instalada.
 
 ## pr-review 0.2.0
@@ -72,6 +74,7 @@ Una sección por paquete. Cada versión se publica con un tag
 **tally**
 - Valida todos los candidatos antes de grabar y nombra cada problema.
 - Los hunters reciben lo ya levantado (`raised`).
+- `--config` se acepta también en `rounds start`, donde lo pone la documentación.
 
 **Seguridad**
 - El resumen en markdown no se puede falsificar desde un título: no pasan saltos de línea, `|` ni caracteres bidi o invisibles.
