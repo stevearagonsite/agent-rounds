@@ -85,6 +85,25 @@ def _git(args, cwd=None):
     return out.stdout
 
 
+def resolve(rev, cwd=None):
+    """Commit sha of a revision; a value that git would read as an option is refused."""
+    if not isinstance(rev, str) or not rev or rev.startswith("-"):
+        raise TallyError("'%s' is not a revision" % rev)
+    return _git(["rev-parse", "--verify", "--quiet", rev + "^{commit}"], cwd=cwd).strip()
+
+
+_UNSEEN = re.compile("[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e"
+                     "\u2060-\u206f\ufeff\ufff9-\ufffb]")
+
+
+def cell(value):
+    """One markdown table cell: no line breaks, no column breaks, and invisible or bidi characters shown
+    as \\uXXXX, so text from code or hunters cannot forge rows or hide what it says."""
+    text = re.sub(r"[\r\n\t]+", " ", "" if value is None else str(value))
+    text = _UNSEEN.sub(lambda m: "\\u%04x" % ord(m.group(0)), text)
+    return text.replace("|", "\\|")
+
+
 def deep_merge(base, over):
     out = dict(base)
     for k, v in (over or {}).items():
@@ -282,8 +301,8 @@ def validate_candidates(findings):
             try:
                 if _as_int(f["line"]) < 1:
                     raise ValueError
-            except (TypeError, ValueError):
-                problems.append("[%d] line must be one line number, got %r" % (i, f.get("line")))
+            except (TypeError, ValueError, OverflowError):
+                problems.append("[%d] line must be one line number, got %.40r" % (i, f.get("line")))
     return problems
 
 
@@ -357,8 +376,8 @@ class Ledger:
                 raise TallyError("round 1 needs --base (merge-base with the base branch)")
             base = self.rounds[-1]["head"]
         if files is None:
-            base = _git(["rev-parse", base + "^{commit}"], cwd=cwd).strip()
-            head = _git(["rev-parse", (head or "HEAD") + "^{commit}"], cwd=cwd).strip()
+            base = resolve(base, cwd)
+            head = resolve(head or "HEAD", cwd)
             if pinned_to_previous and base != head and not _is_ancestor(base, head, cwd):
                 raise TallyError(
                     "the last reviewed head %s is not an ancestor of %s: history was rewritten (rebase or "
@@ -636,8 +655,8 @@ def render_markdown(led, s):
     for r in led.rounds:
         for g in led.required_gates(r):
             res = r["gates"].get(g)
-            out.append("| %d | %s | %s | %s |" % (r["n"], g, res["result"] if res else "MISSING",
-                                                 (res or {}).get("note", "")))
+            out.append("| %d | %s | %s | %s |" % (r["n"], cell(g), cell(res["result"]) if res else "MISSING",
+                                                 cell((res or {}).get("note", ""))))
     out += ["", "| id | sev | file:line | finding | response |", "|---|---|---|---|---|"]
     for r in led.rounds:
         for f in r["findings"]:
@@ -654,18 +673,18 @@ def render_markdown(led, s):
                                                     for i in f["instances"])
             if f.get("predates"):
                 title += " (pre-existing)"
-            out.append("| %s | %s | %s:%s | %s | %s |" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "",
-                                                       title, rtext))
+            out.append("| %s | %s | %s:%s | %s | %s |" % (f["id"], EMOJI[f["sev"]], cell(f["file"]),
+                                                       cell(f.get("line") or ""), cell(title), cell(rtext)))
     serial = [str(r["n"]) for r in led.rounds if r.get("panel") == "sequential"]
     if serial:
         out += ["", "The panel ran sequentially (one agent voting three times) in round(s) %s." % ", ".join(serial)]
-    out += ["", "Ticket check: %s." % s.get("ticket_check")]
+    out += ["", "Ticket check: %s." % cell(s.get("ticket_check"))]
     over = [f for r in led.rounds for f in r["findings"] if f["status"] == "over-cap" and not f.get("response")]
     if over:
         out += ["", "And %d more over the cap, pending: they take the next round's free slots "
                     "(or answer them with `respond`):" % len(over)]
-        out += ["- %s %s %s:%s %s" % (f["id"], EMOJI[f["sev"]], f["file"], f.get("line") or "", f["title"])
-                for f in over]
+        out += ["- %s %s %s:%s %s" % (f["id"], EMOJI[f["sev"]], cell(f["file"]), cell(f.get("line") or ""),
+                                       cell(f["title"])) for f in over]
     if s.get("head_unreviewed"):
         out += ["", "Head `%s` has commits after the last reviewed round." % s["head_unreviewed"][:12]]
     return "\n".join(out)
@@ -804,7 +823,7 @@ def main(argv=None):
             led.save()
             return EXIT_OK
         if args.cmd == "summary":
-            head = _git(["rev-parse", args.head + "^{commit}"]).strip() if args.head else None
+            head = resolve(args.head) if args.head else None
             s = led.summary(head)
             if args.json:
                 print(json.dumps(s, indent=2, ensure_ascii=False))

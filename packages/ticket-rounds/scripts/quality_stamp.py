@@ -50,6 +50,13 @@ def git(args, cwd):
     return out.stdout.strip()
 
 
+def resolve(rev, repo):
+    """Commit sha of a revision; a value that git would read as an option is refused."""
+    if not isinstance(rev, str) or not rev or rev.startswith("-"):
+        raise StampError("'%s' is not a revision" % rev)
+    return git(["rev-parse", "--verify", "--quiet", rev + "^{commit}"], repo)
+
+
 def stamps_dir(repo):
     """Stamps are shared by every worktree, like the journal."""
     return state_path(shared_root(repo), ".ticket-rounds", "stamps")
@@ -118,12 +125,12 @@ def risk_check(repo, sha, key, review_summary, db=None):
 
 
 def stamp(repo, rev, review_summary, runs, key=None, db=None):
-    sha = git(["rev-parse", rev + "^{commit}"], repo)
+    sha = resolve(rev, repo)
     tree = git(["rev-parse", sha + "^{tree}"], repo)
     reasons = []
     if not review_summary.get("head"):
         reasons.append("review summary has no head commit")
-    elif git(["rev-parse", review_summary["head"] + "^{commit}"], repo) != sha:
+    elif resolve(review_summary["head"], repo) != sha:
         reasons.append("review summary is for %s, not %s" % (review_summary["head"][:12], sha[:12]))
     if not review_summary.get("converged"):
         reasons.append("review did not converge")
@@ -177,7 +184,7 @@ def find_stamp(repo, sha, allow_same_tree=False):
 
 
 def verify(repo, rev="HEAD", require=(), allow_same_tree=False, allow_dirty=False):
-    sha = git(["rev-parse", rev + "^{commit}"], repo)
+    sha = resolve(rev, repo)
     data = find_stamp(repo, sha, allow_same_tree)
     reasons = []
     if data is None:
@@ -243,7 +250,7 @@ def main(argv=None):
             print("pruned %d stamp(s) of %s" % (removed, args.key))
             return 0
         if args.cmd == "show":
-            sha = git(["rev-parse", args.sha + "^{commit}"], repo)
+            sha = resolve(args.sha, repo)
             data = find_stamp(repo, sha)
             print(json.dumps(data, indent=2) if data else "no stamp for %s" % sha[:12])
             return 0 if data else 1
