@@ -14,6 +14,8 @@ the operations you implement in `capabilities`.
 
 - `<TRACKER>_API_TOKEN` — what it is and where the developer creates it
   ("None" if the tracker needs no credentials).
+  Commands read it from the environment and pass it on stdin, never as an
+  argument or in a URL (see contract.md, `curl -K -`).
 
 ## refs
 

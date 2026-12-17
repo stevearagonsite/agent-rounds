@@ -1,7 +1,7 @@
 ---
 adapter: jira
 capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach, whoami]
-whoami_cmd: curl -sS --fail-with-body -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H "Accept: application/json" "$JIRA_BASE_URL/rest/api/3/myself"
+whoami_cmd: printf 'user = "%s:%s"\n' "$JIRA_EMAIL" "$JIRA_API_TOKEN" | curl -sS --fail-with-body -K - -H "Accept: application/json" "$JIRA_BASE_URL/rest/api/3/myself"
 ---
 
 # Jira (Cloud REST API v3)
@@ -20,7 +20,8 @@ the tool with that purpose); otherwise the REST API with `curl`.
 - `JIRA_EMAIL` and `JIRA_API_TOKEN` — basic auth with an API token.
 
 ```sh
-jira() { curl -sS --fail-with-body -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H "Accept: application/json" \
+jira_auth() { printf 'user = "%s:%s"\n' "$JIRA_EMAIL" "$JIRA_API_TOKEN"; }   # on stdin, never in ps
+jira() { jira_auth | curl -sS --fail-with-body -K - -H "Accept: application/json" \
   -H "Content-Type: application/json" "$JIRA_BASE_URL/rest/api/3/$1" "${@:2}"; }
 ```
 
@@ -70,7 +71,7 @@ error: report the transitions that exist.
   `jira "issue/KEY-1/comment" -X POST --data @comment.json`.
 - **add_label(key, label)** — `jira "issue/KEY-1" -X PUT --data '{"update":{"labels":[{"add":"spec"}]}}'`.
 - **link_pr(key, url)** — `jira "issue/KEY-1/remotelink" -X POST --data '{"object":{"url":"<pr url>","title":"Pull request"}}'`.
-- **attach(key, path, title)** — `curl -sS --fail-with-body -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H "X-Atlassian-Token: no-check" -F "file=@<path>" "$JIRA_BASE_URL/rest/api/3/issue/KEY-1/attachments"`.
+- **attach(key, path, title)** — `jira_auth | curl -sS --fail-with-body -K - -H "X-Atlassian-Token: no-check" -F "file=@<path>" "$JIRA_BASE_URL/rest/api/3/issue/KEY-1/attachments"`.
 
 - **whoami** — `whoami_cmd` in the frontmatter; preflight runs it and stops the
   queue when it fails (expired or wrong credentials).

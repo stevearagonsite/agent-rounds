@@ -87,6 +87,12 @@ Rules for every adapter:
 
 - Credentials only through environment variables named in the adapter
   (or none, for a tracker that needs none); never in settings or in the repo.
+- A credential never goes in a command's arguments or in a URL: any user of
+  the machine reads arguments with `ps`, and URLs end up in logs. With
+  `curl`, `printf` (a shell builtin) writes it as curl config on stdin:
+  `printf 'header = "Authorization: %s"\n' "$TOKEN" | curl -K - …`
+  (`user = "…"` for basic auth). Never pass a token as a flag of another
+  tool either; let the tool read its own login or environment variable.
 - Project identifiers (team, project, board, list ids) go in
   `tracker.refs`; they are not secrets.
 - An operation the tracker cannot do is left out of `capabilities`. The

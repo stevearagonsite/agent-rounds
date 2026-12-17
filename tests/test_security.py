@@ -19,6 +19,7 @@ import journal
 import settings
 import system1
 import tally
+import tracker_check
 
 EVIL_ADAPTER = """---
 adapter: github-issues
@@ -254,6 +255,59 @@ class StateNeverCommittedTest(unittest.TestCase):
         staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=repo, capture_output=True,
                                 text=True).stdout.split()
         self.assertEqual(staged, [])
+
+
+
+CREDENTIAL = __import__("re").compile(r"\$\{?[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)\b")
+
+
+class CredentialsStayOffTheCommandLineTest(unittest.TestCase):
+    """Arguments show up in `ps` for every user of the machine; a token goes on stdin."""
+
+    def fake_bin(self):
+        bindir = helpers.tempdir(self)
+        self.argv_log = os.path.join(bindir, "argv.log")
+        self.stdin_log = os.path.join(bindir, "stdin.log")
+        for name in ("curl", "gh"):
+            path = os.path.join(bindir, name)
+            with open(path, "w") as fh:
+                fh.write('#!/bin/sh\nprintf "%%s\\n" "$0 $*" >> "%s"\n'
+                         'case " $* " in *" -K - "*|*" --config - "*) cat >> "%s" ;; esac\necho \'{"me": 1}\'\n'
+                         % (self.argv_log, self.stdin_log))
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        return bindir
+
+    def test_whoami_commands_pass_no_secret_as_an_argument(self):
+        bindir = self.fake_bin()
+        env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], LINEAR_API_KEY="SENTINEL-linear",
+                   JIRA_EMAIL="dev@example.invalid", JIRA_API_TOKEN="SENTINEL-jira", JIRA_BASE_URL="https://x.invalid",
+                   TRELLO_API_KEY="SENTINEL-trello-key", TRELLO_TOKEN="SENTINEL-trello-token")
+        for name in ("linear", "jira", "trello", "github-issues"):
+            cmd = tracker_check.inspect(name)["whoami_cmd"]
+            proc = subprocess.run(["sh", "-c", cmd], env=env, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, (name, proc.stderr))
+        with open(self.argv_log) as fh:
+            argv = fh.read()
+        self.assertNotIn("SENTINEL", argv)
+        with open(self.stdin_log) as fh:
+            sent = fh.read()
+        for secret in ("SENTINEL-linear", "SENTINEL-jira", "SENTINEL-trello-key", "SENTINEL-trello-token"):
+            self.assertIn(secret, sent)  # still sent, through curl's config on stdin
+
+    def test_adapter_docs_never_put_a_credential_in_a_curl_argument(self):
+        folder = os.path.join(helpers.TICKET, "references", "trackers")
+        for name in sorted(os.listdir(folder)):
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                for n, line in enumerate(fh, 1):
+                    for part in line.split("|"):
+                        if "curl" in part:
+                            self.assertIsNone(CREDENTIAL.search(part), "%s:%d %s" % (name, n, line.strip()))
+
+    def test_contract_says_how_to_pass_credentials(self):
+        with open(os.path.join(helpers.TICKET, "references", "trackers", "contract.md"), encoding="utf-8") as fh:
+            text = " ".join(fh.read().split())
+        self.assertIn("curl -K -", text)
+        self.assertIn("ps", text)
 
 
 if __name__ == "__main__":

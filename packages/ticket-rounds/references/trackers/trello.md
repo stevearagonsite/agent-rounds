@@ -1,7 +1,7 @@
 ---
 adapter: trello
 capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach, whoami]
-whoami_cmd: curl -sS --fail-with-body "https://api.trello.com/1/members/me?fields=username&key=$TRELLO_API_KEY&token=$TRELLO_TOKEN"
+whoami_cmd: printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' "$TRELLO_API_KEY" "$TRELLO_TOKEN" | curl -sS --fail-with-body -K - "https://api.trello.com/1/members/me?fields=username"
 ---
 
 # Trello (REST API)
@@ -11,7 +11,9 @@ whoami_cmd: curl -sS --fail-with-body "https://api.trello.com/1/members/me?field
 - `TRELLO_API_KEY` and `TRELLO_TOKEN` — from the Power-Up admin page.
 
 ```sh
-trello() { curl -sS --fail-with-body "https://api.trello.com/1/$1?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN&$2" "${@:3}"; }
+trello_auth() { printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' \
+  "$TRELLO_API_KEY" "$TRELLO_TOKEN"; }   # read by -K - on stdin: never in the URL, ps or proxy logs
+trello() { trello_auth | curl -sS --fail-with-body -K - "https://api.trello.com/1/$1?$2" "${@:3}"; }
 ```
 
 (`${@:3}` is bash; under plain `sh` call `curl` directly.) Text goes from a

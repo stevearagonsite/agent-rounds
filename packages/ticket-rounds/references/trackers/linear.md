@@ -1,7 +1,7 @@
 ---
 adapter: linear
 capabilities: [list_mine, get, set_state, comment, add_label, link_pr, attach, whoami]
-whoami_cmd: curl -sS --fail-with-body https://api.linear.app/graphql -H "Content-Type: application/json" -H "Authorization: $LINEAR_API_KEY" --data '{"query":"{ viewer { id name } }"}'
+whoami_cmd: printf 'header = "Authorization: %s"\n' "$LINEAR_API_KEY" | curl -sS --fail-with-body -K - https://api.linear.app/graphql -H "Content-Type: application/json" --data '{"query":"{ viewer { id name } }"}'
 ---
 
 # Linear
@@ -47,8 +47,9 @@ Workflow states are per team and named freely: put the team's names in
 ## Operations (GraphQL)
 
 ```sh
-gql() { curl -sS --fail-with-body https://api.linear.app/graphql -H "Content-Type: application/json" \
-  -H "Authorization: $LINEAR_API_KEY" --data "@$1"; }   # $1 = request JSON file
+gql() { printf 'header = "Authorization: %s"\n' "$LINEAR_API_KEY" |
+  curl -sS --fail-with-body -K - https://api.linear.app/graphql -H "Content-Type: application/json" \
+  --data "@$1"; }   # $1 = request JSON file; the key goes on stdin (curl -K -), never in ps
 ```
 
 Write each request (query + variables) to a JSON file with your file tool
