@@ -49,6 +49,7 @@ INSTALL_HINT = ("install OpenSpec %s or later, pinned: `npm install -g @fission-
                 "without a global install set OPENSPEC_BIN=\"npx -y @fission-ai/openspec@" + TESTED_CLI + "\"")
 _VERSION = r"v?(\d+)\.(\d+)(?:\.(\d+))?(-[0-9A-Za-z.-]+)?"
 _CAPABILITY = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_WINDOWS_DEVICE = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)", re.I)
 
 
 def parse_version(text):
@@ -233,7 +234,10 @@ def capability_warnings(root):
         if not os.path.isdir(d):
             continue
         for name in sorted(os.listdir(d)):
-            if os.path.isdir(os.path.join(d, name)) and not _CAPABILITY.match(name):
+            if os.path.isdir(os.path.join(d, name)) and _WINDOWS_DEVICE.match(name):
+                out.append("capability '%s' (%s) is a reserved device name on Windows: the folder cannot be "
+                           "checked out there; rename it" % (name, os.path.relpath(d, root)))
+            elif os.path.isdir(os.path.join(d, name)) and not _CAPABILITY.match(name):
                 out.append("capability '%s' (%s) is not kebab-case ASCII; prefer [a-z0-9-] names in the specs "
                            "language" % (name, os.path.relpath(d, root)))
     return out

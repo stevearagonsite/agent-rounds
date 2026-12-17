@@ -50,9 +50,17 @@ def config_text(specs_lang, tracker_lang):
     )
 
 
+def _same_text(a, b):
+    """Byte-equal once line endings are ignored: Git for Windows checks text out with CRLF."""
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        return fa.read().replace(b"\r\n", b"\n") == fb.read().replace(b"\r\n", b"\n")
+
+
 def _dirs_differ(a, b):
     cmp = filecmp.dircmp(a, b)
-    if cmp.left_only or cmp.right_only or cmp.diff_files or cmp.funny_files:
+    if cmp.left_only or cmp.right_only or cmp.funny_files:
+        return True
+    if any(not _same_text(os.path.join(a, f), os.path.join(b, f)) for f in cmp.diff_files):
         return True
     return any(_dirs_differ(os.path.join(a, d), os.path.join(b, d)) for d in cmp.common_dirs)
 

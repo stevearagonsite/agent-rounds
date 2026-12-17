@@ -122,11 +122,15 @@ def load_config(path=None):
     return cfg
 
 
+WINDOWS_DEVICE = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)", re.I)
+
+
 def default_ledger_path():
     root = _git(["rev-parse", "--show-toplevel"]).strip()
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", branch)
-    if name != branch:  # feat/x and feat_x, or two unicode names, must not share a ledger
+    if name != branch or WINDOWS_DEVICE.match(name):  # feat/x and feat_x, or two unicode names, must not share
+        # a ledger; con.json or nul.json would be a device on Windows, not a file
         name += "-" + hashlib.sha1(branch.encode("utf-8")).hexdigest()[:8]
     return os.path.join(root, ".pr-review", name + ".json")
 
