@@ -30,4 +30,5 @@ python3 -m unittest discover -s tests
 OPENSPEC_BIN=$(command -v openspec) python3 -m unittest discover -s tests   # + integración con OpenSpec real
 ```
 
-Solo stdlib de Python 3; los scripts son `python3` o `sh` POSIX.
+Requiere Python 3.9 o posterior (solo stdlib; probado de 3.9 a 3.15) y `git`. En Windows,
+`python3` suele ser `py -3`; los comandos que un ajuste define corren con `sh` (Git Bash).

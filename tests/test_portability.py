@@ -74,5 +74,21 @@ class WindowsNamesTest(unittest.TestCase):
         self.assertTrue(any("aux" in w and "Windows" in w for w in warnings), warnings)
 
 
+class MinimumPythonTest(unittest.TestCase):
+    def test_scripts_parse_with_the_minimum_python_grammar(self):
+        for path in scripts():
+            with open(path, encoding="utf-8") as fh:
+                source = fh.read()
+            ast.parse(source, path, feature_version=MIN_PYTHON)
+
+    def test_minimum_python_is_declared_where_a_user_reads_it(self):
+        want = "Python %d.%d" % MIN_PYTHON
+        with open(os.path.join(helpers.ROOT, "README.md"), encoding="utf-8") as fh:
+            self.assertIn(want, fh.read())
+        for pkg in ("ticket-rounds", "pr-review", "spec-plan"):
+            with open(os.path.join(helpers.PKGS, pkg, "SKILL.md"), encoding="utf-8") as fh:
+                self.assertIn(want, fh.read(), pkg)
+
+
 if __name__ == "__main__":
     unittest.main()

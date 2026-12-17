@@ -10,6 +10,8 @@ the result: the summary, every finding with its response, and the gates.
 
 ## Where to run
 
+- The scripts need Python 3.9 or later (standard library only). `python3`
+  below is that interpreter: on Windows it is usually `py -3`.
 - `<skills>` is the folder that holds the installed skills: the parent of
   the folder this SKILL.md is in (for example `.agents/skills`). Write that
   path where the commands say `<skills>`.
