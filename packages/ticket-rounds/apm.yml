@@ -21,3 +21,10 @@ includes:
   - SKILL.md
   - references/
   - scripts/
+# The sibling packages of this monorepo. From a checkout the paths resolve on
+# disk; installed from git (packages/ticket-rounds at a tag), APM takes them
+# from the same repo at the same commit, so the three always match.
+dependencies:
+  apm:
+    - path: ../pr-review
+    - path: ../spec-plan

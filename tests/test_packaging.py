@@ -3,6 +3,8 @@
 import glob
 import os
 import re
+import shutil
+import subprocess
 import unittest
 
 import helpers
@@ -41,6 +43,27 @@ class ManifestTest(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(root, inc)), "%s includes missing %s" % (pkg, inc))
             top = {p for p in os.listdir(root) if p not in ("apm.yml", "__pycache__")}
             self.assertEqual(top, {i.rstrip("/") for i in m["includes"]}, "%s: includes must be exhaustive" % pkg)
+
+    def test_ticket_rounds_brings_its_siblings(self):
+        """Relative paths: from a checkout they resolve on disk; from git APM takes them at the same commit."""
+        m = yaml_lite.load_file(os.path.join(helpers.TICKET, "apm.yml"))
+        deps = (m.get("dependencies") or {}).get("apm") or []
+        self.assertEqual(deps, [{"path": "../pr-review"}, {"path": "../spec-plan"}])
+        for dep in deps:
+            self.assertTrue(os.path.isfile(os.path.join(helpers.TICKET, dep["path"], "apm.yml")), dep)
+        for pkg in ("pr-review", "spec-plan"):
+            self.assertNotIn("dependencies", yaml_lite.load_file(os.path.join(helpers.PKGS, pkg, "apm.yml")), pkg)
+
+    @unittest.skipUnless(os.environ.get("AGENT_ROUNDS_APM") and shutil.which("apm"),
+                         "set AGENT_ROUNDS_APM=1 with the apm CLI to install for real")
+    def test_installing_ticket_rounds_from_a_checkout_installs_all_three(self):
+        consumer = helpers.tempdir(self)
+        subprocess.run(["git", "init", "-q"], cwd=consumer, check=True)
+        proc = subprocess.run(["apm", "install", helpers.TICKET, "--target", "claude"], cwd=consumer,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(sorted(os.listdir(os.path.join(consumer, ".claude", "skills"))),
+                         ["pr-review", "spec-plan", "ticket-rounds"])
 
     def test_skill_frontmatter(self):
         for pkg in PACKAGES:
