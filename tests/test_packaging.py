@@ -11,6 +11,7 @@ import helpers
 import yaml_lite
 
 PACKAGES = ("ticket-rounds", "pr-review", "spec-plan")
+VERSION = "0.2.0"
 STABLE_TARGETS = {"claude", "copilot", "codex", "cursor", "gemini", "opencode", "windsurf", "kiro", "antigravity",
                   "grok-build", "grok-bot", "hermes", "agent-skills"}
 ADAPTER_FILES = re.compile(r"references/(trackers/(linear|jira|github-issues|trello)|system1/[a-z-]+)\.md$")
@@ -34,7 +35,7 @@ class ManifestTest(unittest.TestCase):
             root = os.path.join(helpers.PKGS, pkg)
             m = yaml_lite.load_file(os.path.join(root, "apm.yml"))
             self.assertEqual(m["name"], pkg)
-            self.assertEqual(m["version"], "0.1.0")
+            self.assertEqual(m["version"], VERSION)
             for key in ("description", "license"):
                 self.assertTrue(m.get(key), "%s: %s" % (pkg, key))
             self.assertEqual(set(m["targets"]), STABLE_TARGETS, pkg)
@@ -64,6 +65,14 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(sorted(os.listdir(os.path.join(consumer, ".claude", "skills"))),
                          ["pr-review", "spec-plan", "ticket-rounds"])
+
+    def test_release_notes_and_tag_format(self):
+        changelog = read(os.path.join(helpers.ROOT, "CHANGELOG.md"))
+        readme = read(os.path.join(helpers.ROOT, "README.md"))
+        for pkg in PACKAGES:
+            self.assertIn("## %s %s" % (pkg, VERSION), changelog)
+            self.assertIn("%s_v%s" % (pkg, VERSION), readme)
+        self.assertIn("<paquete>_v<versión>", readme)
 
     def test_skill_frontmatter(self):
         for pkg in PACKAGES:

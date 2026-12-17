@@ -1,5 +1,5 @@
 name: ticket-rounds
-version: 0.1.0
+version: 0.2.0
 description: Ticket queue solved in parallel slots, reviewed to convergence, closed after merge
 author: stevearagonsite
 license: MIT

@@ -8,12 +8,24 @@ Paquetes APM personales, independientes del harness agéntico:
 | [`packages/pr-review`](packages/pr-review/SKILL.md) | revisión local por rondas pinneadas a un rango: hunters, gates, panel de 3 votantes, caps por severidad, tope de rondas, `tally.py` |
 | [`packages/spec-plan`](packages/spec-plan/SKILL.md) | schema de OpenSpec: specs de comportamiento en el repo, plan y seguimiento en el tracker; `spec_check.py` |
 
-`ticket-rounds` necesita los otros dos instalados al lado y OpenSpec CLI >= 2.1.
+`ticket-rounds` usa los otros dos: instalarlo los trae. Requiere OpenSpec CLI >= 2.1.
 
-## Instalar (desarrollo, path local)
+## Instalar
+
+Cada paquete se publica con un tag `<paquete>_v<versión>` (por ejemplo
+`ticket-rounds_v0.2.0`, `pr-review_v0.2.0`, `spec-plan_v0.2.0`). Los tres
+salen juntos y con la misma versión; el
+[CHANGELOG](CHANGELOG.md) dice qué cambió en cada uno.
 
 ```sh
-apm install <ruta>/packages/spec-plan <ruta>/packages/pr-review <ruta>/packages/ticket-rounds --target claude,codex,copilot
+apm install stevearagonsite/agent-rounds/packages/ticket-rounds#ticket-rounds_v0.2.0   # trae pr-review y spec-plan
+apm install stevearagonsite/agent-rounds/packages/pr-review#pr-review_v0.2.0           # solo la revisión
+```
+
+Desde un checkout local (desarrollo):
+
+```sh
+apm install <ruta>/packages/ticket-rounds --target claude,codex,copilot
 ```
 
 ## Configurar
