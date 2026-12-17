@@ -62,7 +62,7 @@ Los tres declaran los mismos targets de APM; desde 0.2.0 incluyen `pi`.
 - Fusiona duplicados de la misma clase.
 - Cada voto cita `file:line`; un voto sin cita cuenta como no.
 - Lo preexistente queda como 🟣.
-- El barrido de clase lista todas las instancias en un solo hallazgo.
+- El barrido de clase lista todas las instancias en un solo hallazgo. Una instancia más severa encabeza la clase: un 🔴 nunca queda escondido bajo un 🟡.
 
 **Bloqueos**
 - Un 🔴 diferido bloquea hasta que una persona lo acepte (`human-ack`).

@@ -36,8 +36,8 @@ A JSON array; one object per candidate:
   `file:line` citation ([panel.md](panel.md)). A bare number is refused.
 - `tally.py caps` refuses the whole batch, naming each bad candidate by its
   index, when `sev`, `file` or `title` is missing or wrong, `votes` is not a
-  list of cited answers, or `line` is not one line number (a range `12-14` is not;
-  use its first line). Nothing is recorded until all candidates are valid.
+  list of cited answers, or `line` is not one line number (a range
+  `12-14` is not; use its first line). Nothing is recorded until all candidates are valid.
   Extra fields are ignored. The input is a JSON array, or an object with a
   `findings` array.
 - Before hunting, read `tally.py raised`: a defect already there keeps its

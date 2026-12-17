@@ -45,8 +45,8 @@ other instances of that class (same mistake, other places) and list them in
 the candidate's `instances` (`[{"file": ..., "line": ...}]`). `tally.py caps`
 reports a class once: one finding, every instance under it, one cap slot;
 instances outside the diff are dropped and named. An instance more severe
-than the class's open finding is never folded into it: it leads the class. Fixing it means fixing
-every instance.
+than the class's open finding is never folded into it: it leads the class.
+Fixing it means fixing every instance.
 
 ## How to run it
 
