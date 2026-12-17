@@ -36,7 +36,7 @@ A JSON array; one object per candidate:
   `file:line` citation ([panel.md](panel.md)). A bare number is refused.
 - `tally.py caps` refuses the whole batch, naming each bad candidate by its
   index, when `sev`, `file` or `title` is missing or wrong, `votes` is not a
-  whole number, or `line` is not one line number (a range `12-14` is not;
+  list of cited answers, or `line` is not one line number (a range `12-14` is not;
   use its first line). Nothing is recorded until all candidates are valid.
   Extra fields are ignored. The input is a JSON array, or an object with a
   `findings` array.
@@ -64,6 +64,7 @@ formatter would catch is never a finding.
 | `out-of-scope` | not on a line this round's diff added or changed |
 | `suppressed` | fingerprint on the suppress list |
 | `repeat` | same fingerprint already answered in an earlier round (not as `fixed`) |
+| `merged` | another instance of a class already reported this round; listed under that finding (`merged_into`) |
 
 A finding answered `fixed` that the panel confirms again in a later round is
 not a repeat: the fix did not hold, so it opens again with `reopens` set to

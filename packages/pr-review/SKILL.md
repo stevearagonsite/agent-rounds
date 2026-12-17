@@ -62,7 +62,7 @@ and voters get the same rule in their files.
    subagent per hunter if your harness supports subagents; otherwise run
    them one after another yourself, each with a fresh read of its hunter
    file and the diff, appending each hunter's candidates to one JSON array
-   in `.pr-review/candidates.json`. Candidates use the format of
+   in `.pr-review/raw.json`. Candidates use the format of
    [references/findings.md](references/findings.md).
 3. **Gates.** Run each gate in `references/gates/` that applies; its
    findings join the candidates. Record the gate's result in step 6, after

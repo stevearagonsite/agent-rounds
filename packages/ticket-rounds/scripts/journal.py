@@ -12,12 +12,12 @@ Commands
   init
   add KEY [--title T | --title-file FILE] [--ticket-file GET.json] [--tier low|medium|high] [--lane L]
                                     --ticket-file is the adapter's `get` output: it records the title
-                                    and a hash of title + description to notice later edits
+                                    and a hash of title + description to notice later edits;
+                                    use --title-file (or - for stdin) for ticket text:
+                                    it never passes through a shell
   check-ticket KEY --ticket-file GET.json
                                     exit 3 (and a ticket_changed event) when the title or description
                                     changed since it was recorded
-                                    use --title-file (or - for stdin) for ticket text:
-                                    it never passes through a shell
   claim KEY [--slots N] [--state spec|implementing]
                                     take a free slot atomically (prints it; exit 1 when all are busy):
                                     two processes dispatching at once never get the same slot

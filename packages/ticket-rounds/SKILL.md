@@ -69,7 +69,8 @@ Follow [references/workflow.md](references/workflow.md). In short:
    included). Decide `tier` (low | medium | high) and `lane` with
    `risk_tier.py` and the project's rules
    ([references/extensions.md](references/extensions.md)). Refuse tickets
-   that touch blocked paths. `python3 <skills>/ticket-rounds/scripts/journal.py add KEY --title-file .ticket-rounds/KEY/title.txt --tier T --lane L`.
+   that touch blocked paths. `python3 <skills>/ticket-rounds/scripts/journal.py add KEY --ticket-file .ticket-rounds/KEY/ticket.json --tier T --lane L`
+   (the `get` output saved to that file: its hash shows later edits).
 3. **Dispatch.** `queue_state.py` says whether a slot is free (slots, local
    stacks, disk). Each ticket gets a branch (`settings.py branch`) and a
    worktree from the up-to-date base branch. `set_state(in_progress)`.
