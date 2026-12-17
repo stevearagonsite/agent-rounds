@@ -213,5 +213,48 @@ class CommittedLedgerTest(unittest.TestCase):
         self.assertIn("tracked", proc.stderr)
 
 
+
+class StateNeverCommittedTest(unittest.TestCase):
+    """Journal, System 1 log, stamps, ledgers and ticket text stay out of `git add -A`, in every worktree."""
+
+    def test_preflight_keeps_state_out_of_commits_without_touching_gitignore(self):
+        repo = helpers.git_repo(self)
+        write_json(os.path.join(repo, ".ticket-rounds", "config.json"), {"tracker": {"adapter": "github-issues"}})
+        helpers.commit(repo, {"README": "x\n"})
+        xdg = helpers.tempdir(self)
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": xdg}):
+            preflight.run(repo, os.path.join(xdg, "none.json"), os.path.dirname(helpers.TICKET),
+                          os.path.join(helpers.FAKE_BIN, "openspec"))
+        wt = os.path.join(helpers.tempdir(self), "wt")
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "feat/APP-1", wt], cwd=repo, check=True)
+        state = [".ticket-rounds/journal.sqlite", ".ticket-rounds/system1.jsonl", ".ticket-rounds/stamps/a.json",
+                 ".ticket-rounds/APP-1/ticket.md", ".pr-review/feat_APP-1.json"]
+        layer = [".ticket-rounds/config.json", ".ticket-rounds/extensions/trackers/x.md"]
+        for where in (repo, wt):
+            for rel in state + layer:
+                full = os.path.join(where, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w") as fh:
+                    fh.write("secret ticket text\n")
+            subprocess.run(["git", "add", "-A"], cwd=where, check=True)
+            staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=where, capture_output=True,
+                                    text=True).stdout.split()
+            self.assertEqual(sorted(set(staged) & set(state)), [], where)
+            self.assertIn(".ticket-rounds/extensions/trackers/x.md", staged, where)
+        self.assertFalse(os.path.exists(os.path.join(repo, ".gitignore")))
+
+    def test_tally_alone_keeps_its_folder_out_of_commits(self):
+        repo = helpers.git_repo(self)
+        helpers.commit(repo, {"README": "x\n"})
+        subprocess.run(["git", "checkout", "-q", "-b", "feat/x"], cwd=repo, check=True)
+        helpers.commit(repo, {"README": "y\n"})
+        subprocess.run([sys.executable, os.path.join(helpers.REVIEW, "scripts", "tally.py"), "rounds", "start",
+                        "--base", "main"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+        staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=repo, capture_output=True,
+                                text=True).stdout.split()
+        self.assertEqual(staged, [])
+
+
 if __name__ == "__main__":
     unittest.main()

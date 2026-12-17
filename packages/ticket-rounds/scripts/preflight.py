@@ -19,6 +19,9 @@ Warnings (reported, not blocking):
   .gitignore: local state ignored, the repo layer (.ticket-rounds/config.json,
   extensions) still committable
   openspec/ files not committed (worktrees start from the base branch)
+Preflight also lists the state folders in .git/info/exclude (local, shared
+by every worktree), so `git add -A` never picks up the journal, logs,
+stamps, ledgers or ticket text.
 
 Usage: preflight.py [--repo DIR] [--user-config PATH] [--skills-dir DIR] [--json]
 """
@@ -101,6 +104,32 @@ def whoami(repo, info, add, warnings, trusted):
         warnings.append("run the adapter's whoami before the queue starts (it has no shell command to run here)")
     else:
         warnings.append("tracker adapter has no whoami: credentials are only checked when the first call fails")
+
+
+def exclude_state(repo, ext_rel):
+    """Keep the queue's local state out of every commit, in every worktree, without touching .gitignore:
+    .git/info/exclude is local and shared by all worktrees. Returns the lines it added."""
+    code, out = _run(["git", "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], repo)
+    if code != 0 or not out:
+        return []
+    path = out.splitlines()[-1]
+    want = ["/.pr-review/", "/.ticket-rounds/*", "!/.ticket-rounds/config.json", "!/.ticket-rounds/extensions/"]
+    parts = ext_rel.strip("/").split("/")
+    if len(parts) > 1 and parts[0] == ".ticket-rounds" and parts[1] != "extensions":
+        want.append("!/.ticket-rounds/%s/" % parts[1])
+    try:
+        with open(path, encoding="utf-8") as fh:
+            have = fh.read()
+    except OSError:
+        have = ""
+    missing = [ln for ln in want if ln not in have.splitlines()]
+    if missing:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(("" if not have or have.endswith("\n") else "\n")
+                     + "# ticket-rounds and pr-review: local state (journal, logs, ticket text), never committed\n"
+                     + "".join(ln + "\n" for ln in missing))
+    return missing
 
 
 def ignore_warnings(repo, ext_rel):
@@ -194,6 +223,8 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
     add("disk", pct is not None and pct >= need, "%s%% free, minimum %s%%" % (pct, need))
     add("code-host", *code_host(repo))
 
+    if exclude_state(repo, cfg["extensions_dir"]):
+        warnings.append("added the local state folders to .git/info/exclude (local to this clone, never committed)")
     warnings += ignore_warnings(repo, cfg["extensions_dir"])
     code, pending = _run(["git", "status", "--porcelain", "--", "openspec"], repo)
     if code == 0 and pending:

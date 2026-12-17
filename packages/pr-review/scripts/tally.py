@@ -329,7 +329,12 @@ class Ledger:
 
     def save(self):
         _check_ledger_place(self.path)
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        folder = os.path.dirname(os.path.abspath(self.path))
+        os.makedirs(folder, exist_ok=True)
+        keep_out = os.path.join(folder, ".gitignore")
+        if os.path.basename(folder) == ".pr-review" and not os.path.lexists(keep_out):
+            with open(keep_out, "w", encoding="utf-8") as fh:  # review files are never committed
+                fh.write("*\n")
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(self.data, fh, indent=2, ensure_ascii=False)

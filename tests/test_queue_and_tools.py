@@ -148,7 +148,9 @@ class PreflightTest(unittest.TestCase):
         self.assertTrue(checks["spec-check"]["ok"], checks["spec-check"])
         self.assertTrue(os.path.isfile(os.path.join(self.repo, "openspec", "schemas", "spec-plan", "schema.yaml")))
         self.assertTrue(any("lacks attach" in w for w in res["warnings"]))
-        self.assertTrue(any(".pr-review/" in w for w in res["warnings"]))
+        # the local state is kept out of commits through .git/info/exclude, not a warning about .gitignore
+        self.assertFalse(any(".pr-review/" in w for w in res["warnings"]), res["warnings"])
+        self.assertEqual(subprocess.run(["git", "check-ignore", "-q", ".pr-review/x.json"], cwd=self.repo).returncode, 0)
         # the test repo has no `origin`, so pull requests cannot be opened
         self.assertEqual({c["id"] for c in res["checks"] if not c["ok"]}, {"code-host"})
 
