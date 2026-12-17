@@ -127,6 +127,20 @@ class NeutralityTest(unittest.TestCase):
 
 
 class DeployedScriptsTest(unittest.TestCase):
+    def test_every_shipped_script_is_used(self):
+        # a script that no doc names and no script imports is dead weight in every installed skill
+        corpus = {}
+        for pkg in PACKAGES:
+            for rel, path in text_files(pkg):
+                corpus[path] = read(path)
+        for pkg in PACKAGES:
+            for script in glob.glob(os.path.join(helpers.PKGS, pkg, "scripts", "*")):
+                name = os.path.basename(script)
+                stem = os.path.splitext(name)[0]
+                used = [p for p, text in corpus.items() if p != script and
+                        (name in text or re.search(r"^\s*(?:import|from)\s+%s\b" % re.escape(stem), text, re.M))]
+                self.assertTrue(used, "%s/scripts/%s: nothing in the packages uses it" % (pkg, name))
+
     def test_running_a_script_leaves_no_bytecode_in_the_skill(self):
         # skills are often committed in the consumer repo; a __pycache__ there is untracked work
         # (and quality_stamp refuses a worktree with untracked files)

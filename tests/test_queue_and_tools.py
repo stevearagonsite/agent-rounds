@@ -37,17 +37,6 @@ class QueueStateTest(unittest.TestCase):
         self.assertFalse(queue_state.compute([], QUEUE, None)["can_start"])
 
 
-class DiskFreeTest(unittest.TestCase):
-    SCRIPT = os.path.join(helpers.TICKET, "scripts", "disk_free.sh")
-
-    def test_thresholds(self):
-        ok = subprocess.run(["sh", self.SCRIPT, ".", "0"], capture_output=True, text=True)
-        self.assertEqual(ok.returncode, 0)
-        self.assertGreater(float(ok.stdout), 0)
-        self.assertEqual(subprocess.run(["sh", self.SCRIPT, ".", "101"], capture_output=True).returncode, 1)
-        self.assertEqual(subprocess.run(["sh", self.SCRIPT, "/no/such/path"], capture_output=True).returncode, 2)
-
-
 class RiskTierTest(unittest.TestCase):
     RULES = {"default": "medium", "default_lane": "feature", "rules": [
         {"tier": "low", "lane": "docs", "paths": ["docs/**", "*.md"]},
