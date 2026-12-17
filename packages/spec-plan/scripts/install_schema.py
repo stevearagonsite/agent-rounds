@@ -22,6 +22,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml_lite  # noqa: E402
@@ -58,7 +59,7 @@ def _dirs_differ(a, b):
 
 def repo_root(cwd=None):
     out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd or os.getcwd(), capture_output=True,
-                         text=True)
+                         **UTF8)
     return out.stdout.strip() if out.returncode == 0 else os.path.abspath(cwd or os.getcwd())
 
 
@@ -160,4 +161,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

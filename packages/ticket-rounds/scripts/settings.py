@@ -44,6 +44,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -71,7 +72,7 @@ def deep_merge(base, over):
 def repo_root(start=None):
     try:
         out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start or os.getcwd(),
-                             capture_output=True, text=True, check=True)
+                             capture_output=True, **UTF8, check=True)
         return out.stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return os.path.abspath(start or os.getcwd())
@@ -290,7 +291,7 @@ def branch_name(cfg, key, lane, title):
     except (KeyError, IndexError, ValueError) as exc:
         raise SettingsError("tracker.branch_pattern: only {key}, {lane} and {slug} are known (%s)" % exc)
     name = re.sub(r"/{2,}", "/", re.sub(r"-{2,}", "-", name)).strip("/-")
-    proc = subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, text=True)
+    proc = subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, **UTF8)
     if proc.returncode != 0:
         raise SettingsError("'%s' is not a valid branch name" % name)
     return name
@@ -503,4 +504,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

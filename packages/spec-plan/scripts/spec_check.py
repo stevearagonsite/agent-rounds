@@ -36,6 +36,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml_lite  # noqa: E402
@@ -100,7 +101,7 @@ def cli_version(cmd, root, min_cli):
 
 def _run(cmd, cwd):
     try:
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300)
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, **UTF8, timeout=300)
     except (FileNotFoundError, PermissionError):
         return None, "", "not found: %s" % cmd[0]
     except subprocess.TimeoutExpired:
@@ -284,7 +285,7 @@ def main(argv=None):
     if args.root:
         root = args.root
     else:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, **UTF8)
         root = top.stdout.strip() if top.returncode == 0 else "."
     root = os.path.abspath(root)
     if args.exec is not None:
@@ -304,4 +305,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

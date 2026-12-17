@@ -55,6 +55,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 
 SEVERITIES = ("red", "yellow", "purple")
 EMOJI = {"red": "🔴", "yellow": "🟡", "purple": "🟣"}
@@ -79,7 +80,7 @@ def _now():
 
 def _git(args, cwd=None):
     try:
-        out = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True, check=True)
+        out = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, **UTF8, check=True)
     except (OSError, subprocess.CalledProcessError) as exc:
         raise TallyError("git %s failed: %s" % (" ".join(args), getattr(exc, "stderr", exc)))
     return out.stdout
@@ -207,7 +208,7 @@ def parse_unified_zero(text):
 
 
 def _is_ancestor(a, b, cwd=None):
-    proc = subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=cwd, capture_output=True, text=True)
+    proc = subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=cwd, capture_output=True, **UTF8)
     if proc.returncode not in (0, 1):
         raise TallyError("git merge-base --is-ancestor failed: %s" % proc.stderr.strip())
     return proc.returncode == 0
@@ -314,7 +315,7 @@ def _check_ledger_place(path):
             raise TallyError("%s is a symlink; the ledger is written only inside the repo (remove it)" % p)
     if os.path.isfile(path):
         proc = subprocess.run(["git", "ls-files", "--error-unmatch", "--", os.path.basename(path)], cwd=folder,
-                              capture_output=True, text=True)
+                              capture_output=True, **UTF8)
         if proc.returncode == 0:
             raise TallyError("%s is tracked by git: it came with the branch, not from this review. Remove it "
                              "from the branch (git rm --cached) and keep .pr-review/ ignored" % path)
@@ -853,4 +854,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

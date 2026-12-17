@@ -33,6 +33,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -44,7 +45,7 @@ class StampError(Exception):
 
 
 def git(args, cwd):
-    out = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True)
+    out = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, **UTF8)
     if out.returncode != 0:
         raise StampError("git %s: %s" % (" ".join(args), out.stderr.strip()))
     return out.stdout.strip()
@@ -65,7 +66,7 @@ def stamps_dir(repo):
 def run_check(name, cmd, cwd):
     t0 = time.time()
     try:
-        proc = subprocess.run(["sh", "-c", cmd], cwd=cwd, capture_output=True, text=True)
+        proc = subprocess.run(["sh", "-c", cmd], cwd=cwd, capture_output=True, **UTF8)
     except OSError as exc:  # no POSIX shell (plain Windows): a failed run, not a crash
         return {"name": name, "cmd": cmd, "exit": 127, "seconds": round(time.time() - t0, 1),
                 "tail": ["cannot run sh: %s" % exc]}
@@ -90,7 +91,7 @@ def risk_check(repo, sha, key, review_summary, db=None):
     base = cfg["repo"]["base_branch"]
     merge_base = None
     for ref in ("origin/" + base, base):
-        out = subprocess.run(["git", "merge-base", ref, sha], cwd=repo, capture_output=True, text=True)
+        out = subprocess.run(["git", "merge-base", ref, sha], cwd=repo, capture_output=True, **UTF8)
         if out.returncode == 0:
             merge_base = out.stdout.strip()
             break
@@ -261,4 +262,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

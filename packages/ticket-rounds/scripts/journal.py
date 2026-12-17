@@ -47,6 +47,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 
 STATES = ("queued", "spec", "implementing", "reviewing", "ready", "merged", "closed", "blocked", "abandoned")
 TERMINAL = ("closed", "abandoned")
@@ -100,7 +101,7 @@ def shared_root(cwd=None):
     cwd = cwd or os.getcwd()
 
     def rev_parse(*args):
-        return subprocess.run(["git", "rev-parse"] + list(args), cwd=cwd, capture_output=True, text=True,
+        return subprocess.run(["git", "rev-parse"] + list(args), cwd=cwd, capture_output=True, **UTF8,
                               check=True).stdout.strip()
     try:
         common = rev_parse("--path-format=absolute", "--git-common-dir")
@@ -347,7 +348,7 @@ def ticket_hash(ticket):
 
 
 def _worktree_head(path):
-    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True)
+    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, **UTF8)
     return out.stdout.strip() if out.returncode == 0 else None
 
 
@@ -378,12 +379,12 @@ def _gh_prs(branches=None):
     fields = ["--json", "number,headRefName,state,mergedAt,headRefOid"]
     if branches is None:
         out = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", "200"] + fields,
-                             capture_output=True, text=True, check=True)
+                             capture_output=True, **UTF8, check=True)
         return json.loads(out.stdout)
     prs = []
     for branch in sorted(set(branches)):
         out = subprocess.run(["gh", "pr", "list", "--state", "all", "--head", branch, "--limit", "50"] + fields,
-                             capture_output=True, text=True, check=True)
+                             capture_output=True, **UTF8, check=True)
         prs += json.loads(out.stdout)
     return prs
 
@@ -526,4 +527,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

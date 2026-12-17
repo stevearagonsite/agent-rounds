@@ -32,6 +32,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 import urllib.error
 import urllib.request
 
@@ -138,7 +139,7 @@ class CommandProvider:
     def decide(self, decision, prompt, options, context=None):
         req = json.dumps({"decision": decision, "question": prompt, "options": options, "context": context})
         try:
-            proc = subprocess.run(["sh", "-c", self.command], input=req, capture_output=True, text=True,
+            proc = subprocess.run(["sh", "-c", self.command], input=req, capture_output=True, **UTF8,
                                   timeout=self.timeout)
         except subprocess.TimeoutExpired:
             raise ProviderError("command timed out")
@@ -270,4 +271,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

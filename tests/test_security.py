@@ -324,7 +324,7 @@ class TallyHostileInputTest(unittest.TestCase):
 
     def tally(self, *args):
         return subprocess.run([sys.executable, os.path.join(helpers.REVIEW, "scripts", "tally.py")] + list(args),
-                              cwd=self.repo, capture_output=True, text=True)
+                              cwd=self.repo, capture_output=True, encoding="utf-8")
 
     def votes(self, where):
         return [{"vote": "yes", "cite": where}] * 3

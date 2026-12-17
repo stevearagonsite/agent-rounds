@@ -35,6 +35,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed skill
+UTF8 = {"encoding": "utf-8", "errors": "replace"}  # child output, the same on every OS and locale
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -46,7 +47,7 @@ SKILL_DIR = os.path.dirname(HERE)
 
 
 def _run(cmd, cwd):
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, **UTF8)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -73,7 +74,7 @@ def code_host(repo):
         return False, "origin is a local path; gh cannot open pull requests there; the queue needs a remote on a host gh serves"
     try:
         proc = subprocess.run(["gh", "auth", "status", "--hostname", host], cwd=repo, capture_output=True,
-                              text=True, timeout=30)
+                              **UTF8, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, "gh auth status failed: %s" % exc
     if proc.returncode != 0:
@@ -88,7 +89,7 @@ def whoami(repo, info, add, warnings, trusted):
         add("tracker-auth", False, "not run: the repo's adapter is not trusted yet (see repo-trust)")
     elif info.get("whoami_cmd"):
         try:
-            proc = subprocess.run(["sh", "-c", info["whoami_cmd"]], cwd=repo, capture_output=True, text=True,
+            proc = subprocess.run(["sh", "-c", info["whoami_cmd"]], cwd=repo, capture_output=True, **UTF8,
                                   timeout=30)
         except (OSError, subprocess.TimeoutExpired) as exc:
             add("tracker-auth", False, "whoami could not run: %s" % exc)
@@ -256,4 +257,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 on every OS, locale and pipe (Windows pipes are cp1252)
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
