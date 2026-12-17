@@ -1,4 +1,4 @@
-"""Steve's v1 decisions: a human approves every merge, a deferred red blocks, GitHub only."""
+"""v1 rules: a human approves every merge, a deferred red blocks, GitHub only."""
 
 import glob
 import json

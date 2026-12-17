@@ -1,6 +1,6 @@
-"""Panel v1 (Steve's decision): duplicates merged before voting, cited votes, pre-existing -> purple, class sweep.
+"""Panel: duplicates merged before voting, cited votes, pre-existing -> purple, class sweep.
 
-Uses the round-5 seeded branch: same lines and titles the hunters reported there.
+The files, lines and titles are those of a seeded review fixture with known defects.
 """
 
 import io
@@ -28,7 +28,7 @@ def cand(file, line, title, cls, sev="yellow", votes=None, hunter="bugs", **kw):
 
 
 class MergeBeforePanelTest(unittest.TestCase):
-    def test_round5_duplicates_merge_and_distinct_neighbours_do_not(self):
+    def test_seeded_duplicates_merge_and_distinct_neighbours_do_not(self):
         raw = [
             cand("api/orders.py", 18, "Customer name is interpolated into SQL", "sql-injection", "red"),
             cand("api/orders.py", 13, "Logs the whole user object", "pii-in-logs", hunter="compliance"),
@@ -66,7 +66,7 @@ class CitedVotesTest(unittest.TestCase):
         self.assertEqual((a["status"], a["votes"]), ("open", 2))
         self.assertEqual((b["status"], b["votes"]), ("rejected-by-panel", 1))
 
-    def test_round5_false_positive_is_rejected(self):
+    def test_seeded_false_positive_is_rejected(self):
         fp = cand("api/reports.py", 8, "SQL built with an f-string", "sql-injection", "red",
                   votes=[{"vote": "no", "cite": "api/reports.py:3"}] * 3)
         self.assertEqual(self.led.apply_caps([fp])[0]["status"], "rejected-by-panel")
@@ -82,7 +82,7 @@ class CitedVotesTest(unittest.TestCase):
 
 
 class ClassSweepTest(unittest.TestCase):
-    def test_round5_pii_class_is_one_finding_with_all_instances(self):
+    def test_seeded_pii_class_is_one_finding_with_all_instances(self):
         led = tally.Ledger(os.path.join(helpers.tempdir(self), "l.json"))
         led.start_round("b", "h", files=FILES, lines={f: [[1, 60]] for f in FILES})
         added = led.apply_caps([

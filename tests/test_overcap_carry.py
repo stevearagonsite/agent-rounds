@@ -15,7 +15,7 @@ R1_FILES = ["api/orders.py", "api/sync.py", "web/src/Checkout.tsx", "web/src/dat
 
 
 class OverCapCarryTest(unittest.TestCase):
-    """The round-5 simulation: two PII logs fell over the yellow cap in round 1."""
+    """Seeded review: two PII logs fall over the yellow cap in round 1."""
 
     def setUp(self):
         self.led = tally.Ledger(os.path.join(helpers.tempdir(self), "l.json"))

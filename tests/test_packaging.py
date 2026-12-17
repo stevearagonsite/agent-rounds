@@ -118,6 +118,17 @@ class NeutralityTest(unittest.TestCase):
                     m = pattern.search(read(path))
                     self.assertIsNone(m, "%s/%s uses a harness tool name: %s" % (pkg, rel, m and m.group(0)))
 
+    def test_no_notes_from_the_review_that_built_it(self):
+        # who decided what and which review round found it belongs in git history, not in the files
+        pattern = re.compile("|".join([r"\bSteve" + "'s\\b", r"\bround-\d+ (?:simulation|seeded)", r"\bronda \d",
+                                       r"\btest_round\d", r"(?-i:\bTODO\b|\bFIXME\b)"]), re.I)
+        roots = [os.path.join(helpers.ROOT, "README.md"), os.path.join(helpers.ROOT, "CHANGELOG.md")]
+        roots += glob.glob(os.path.join(helpers.ROOT, "tests", "*.py"))
+        roots += [p for pkg in PACKAGES for _, p in text_files(pkg)]
+        for path in roots:
+            m = pattern.search(read(path))
+            self.assertIsNone(m, "%s: %s" % (os.path.relpath(path, helpers.ROOT), m and m.group(0)))
+
     def test_no_private_material(self):
         pattern = re.compile(r"(/Users/|/home/|C:\\Users|s3://|gs://|\b\d{1,3}(\.\d{1,3}){3}\b)")
         for pkg in PACKAGES:
