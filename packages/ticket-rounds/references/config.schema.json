@@ -10,7 +10,7 @@
     "mode": { "enum": ["off", "shadow", "primary"] },
     "envVar": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
     "nullableEnvVar": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/envVar" }] },
-    "relPath": { "type": "string", "minLength": 1, "pattern": "^(?![/~\\\\])(?![A-Za-z]:)(?!.*(^|/)\\.\\.(/|$)).+$" },
+    "relPath": { "type": "string", "minLength": 1, "pattern": "^(?![/~\\\\])(?![A-Za-z]:)(?!.*(^|[/\\\\])\\.\\.([/\\\\]|$)).+$" },
     "name": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
     "nullableName": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }] },
     "effort": { "enum": ["low", "medium", "high", "max"] },

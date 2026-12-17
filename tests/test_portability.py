@@ -74,6 +74,17 @@ class WindowsNamesTest(unittest.TestCase):
         self.assertTrue(any("aux" in w and "Windows" in w for w in warnings), warnings)
 
 
+class WindowsPathsInSettingsTest(unittest.TestCase):
+    def test_parent_folder_with_backslashes_is_refused(self):
+        import json
+        import settings
+        with open(os.path.join(helpers.TICKET, "references", "defaults.json"), encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        for value in ("..\\..\\etc", "ext\\..\\..\\x", "..", "a/../b"):
+            self.assertTrue(settings.structural(dict(cfg, extensions_dir=value)), value)
+        self.assertEqual(settings.structural(dict(cfg, extensions_dir="tools\\ext")), [])
+
+
 class MinimumPythonTest(unittest.TestCase):
     def test_scripts_parse_with_the_minimum_python_grammar(self):
         for path in scripts():
