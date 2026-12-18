@@ -9,6 +9,10 @@ lists and scalars are replaced):
   3. developer             $XDG_CONFIG_HOME/ticket-rounds/config.json
                            (default ~/.config/ticket-rounds/config.json)
 
+`system1` and `notify` belong to the developer layer only: they run
+commands and pick where data goes, so a clone never sets them. The merge
+ignores them in the repo layer, and `validate` and preflight reject them there.
+
 The merged result is validated against references/config.schema.json and
 linted: no secrets, hosts or absolute paths anywhere (secrets are referenced
 by environment variable name only).
@@ -54,6 +58,7 @@ PKG_REFS = os.path.join(os.path.dirname(HERE), "references")
 DEFAULTS_PATH = os.path.join(PKG_REFS, "defaults.json")
 SCHEMA_PATH = os.path.join(PKG_REFS, "config.schema.json")
 REPO_CONFIG = os.path.join(".ticket-rounds", "config.json")
+DEVELOPER_ONLY = ("system1", "notify")  # never taken from the repo layer
 
 
 class SettingsError(Exception):
@@ -104,11 +109,23 @@ def layers(repo=None, user_config=None):
     return out
 
 
+def _without_developer_only(data):
+    return {key: value for key, value in data.items() if key not in DEVELOPER_ONLY}
+
+
 def load(repo=None, user_config=None):
+    """Merged settings; the repo layer never contributes `system1` or `notify`."""
     merged = {}
-    for _, _, data in layers(repo, user_config):
-        merged = deep_merge(merged, data)
+    for name, _, data in layers(repo, user_config):
+        merged = deep_merge(merged, _without_developer_only(data) if name == "repo" else data)
     return merged
+
+
+def layer_problems(repo=None, user_config=None):
+    """Keys a layer may not set: `system1` and `notify` in the repo layer."""
+    return ["$.%s: only allowed in the developer layer; remove it from %s" % (key, REPO_CONFIG.replace(os.sep, "/"))
+            for name, _, data in layers(repo, user_config) if name == "repo"
+            for key in DEVELOPER_ONLY if key in data]
 
 
 # -- lint: no secrets, hosts or absolute paths -------------------------------
@@ -303,7 +320,8 @@ def branch_name(cfg, key, lane, title):
 # define (and the environment variable names they pick, which decide what
 # secret goes where) run only after the developer has read them and run
 # `settings.py trust` at a terminal. A pull that changes any of them needs
-# trust again (the digest no longer matches).
+# trust again (the digest no longer matches). `system1` and `notify` are not
+# listed: load() never takes them from the repo layer, so they cannot run.
 
 def _guarded_key(key):
     return key in ("command", "cmd") or key.endswith("_cmd") or key.endswith("_env")
@@ -339,7 +357,7 @@ def repo_items(repo=None):
     items = []
     path = os.path.join(repo, REPO_CONFIG)
     data = _read_json(path) if os.path.isfile(path) else {}
-    for key, value in _guarded(data):
+    for key, value in _guarded(_without_developer_only(data)):
         items.append({"source": REPO_CONFIG, "key": key, "value": value})
     ext = data.get("extensions_dir") or _read_json(DEFAULTS_PATH)["extensions_dir"]
     trackers = os.path.join(repo, ext, "trackers")
@@ -397,20 +415,6 @@ def trust(repo=None):
         json.dump(data, fh, indent=2, sort_keys=True)
     os.replace(tmp, path)
     return "trusted"
-
-
-def from_untrusted_repo(repo, user_config, dotted):
-    """True when the effective value of `dotted` comes from the repo layer and the repo is not trusted."""
-    def lookup(data):
-        try:
-            value = get(data, dotted)
-        except SettingsError:
-            return None
-        return value if value not in (None, "") else None
-    found = {name: lookup(data) for name, _, data in layers(repo, user_config)}
-    if found.get("user") is not None or found.get("repo") is None:
-        return False
-    return trust_state(repo)[0] == "untrusted"
 
 
 def trust_cli(repo, show):
@@ -475,7 +479,7 @@ def main(argv=None):
         if args.cmd == "show":
             print(json.dumps(cfg, indent=2))
         elif args.cmd == "validate":
-            problems = validate(cfg)
+            problems = layer_problems(args.repo, args.user_config) + validate(cfg)
             for p in problems:
                 print("invalid: %s" % p)
             print("settings: %s" % ("ok" if not problems else "%d problem(s)" % len(problems)))

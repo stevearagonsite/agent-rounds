@@ -211,16 +211,6 @@ def decide(cfg, decision, options, core_choice, prompt, context=None, provider=N
     return result
 
 
-class _Refused:
-    """Stands in for a provider the developer has not trusted: the core answer is used."""
-
-    def __init__(self, reason):
-        self.reason = reason
-
-    def decide(self, *args):
-        raise ProviderError(self.reason)
-
-
 def _file_logger(repo):
     from journal import shared_root, state_path  # the log is shared by every worktree, like the journal
 
@@ -251,18 +241,14 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     repo = args.repo or settings_mod.repo_root()
-    cfg = settings_mod.load(repo, args.user_config)["system1"]
+    cfg = settings_mod.load(repo, args.user_config)["system1"]  # developer layer and defaults only
     context = None
     if args.context_file:
         with open(args.context_file, encoding="utf-8") as fh:
             context = fh.read()[:8000]
-    untrusted = [k for k in ("system1.command", "system1.api_key_env", "system1.endpoint_env")
-                 if settings_mod.from_untrusted_repo(repo, args.user_config, k)]
-    provider = _Refused("%s comes from the repo and is not trusted (settings.py trust --show)"
-                        % ", ".join(untrusted)) if untrusted else None
     try:
         res = decide(cfg, args.decision, json.loads(args.options), args.core, args.prompt, context,
-                     provider=provider, log=_file_logger(repo))
+                     log=_file_logger(repo))
     except ValueError as exc:
         print("system1: %s" % exc, file=sys.stderr)
         return 1

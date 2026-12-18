@@ -2,7 +2,8 @@
 """preflight: everything that must hold before the queue takes a ticket.
 
 Blocking checks (any failure exits 1 and the queue does not start):
-  settings     merged settings pass the JSON Schema, the lint and the semantic checks
+  settings     merged settings pass the JSON Schema, the lint and the semantic checks;
+               the repo layer sets no `system1` or `notify` (developer layer only)
   repo-trust   commands the repo brings (repo layer, its tracker adapters) were trusted
                by the developer with `settings.py trust`; nothing of theirs runs before
   tracker      the configured adapter exists and has a valid frontmatter
@@ -159,7 +160,7 @@ def run(repo, user_config=None, skills_dir=None, openspec_bin=None):
     try:
         cfg = settings_mod.load(repo, user_config)
         broken = settings_mod.structural(cfg)
-        problems = broken or settings_mod.semantic(cfg)
+        problems = settings_mod.layer_problems(repo, user_config) + (broken or settings_mod.semantic(cfg))
     except settings_mod.SettingsError as exc:
         cfg, broken = None, [str(exc)]
         problems = broken

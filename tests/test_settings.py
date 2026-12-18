@@ -51,6 +51,61 @@ class MergeTest(unittest.TestCase):
             settings.load(repo, "/nonexistent/config.json")
 
 
+class DeveloperOnlyTest(unittest.TestCase):
+    """`system1` and `notify` come from the developer layer only, never from a clone."""
+
+    def setUp(self):
+        self.repo = helpers.tempdir(self)
+        self.user = os.path.join(helpers.tempdir(self), "config.json")
+        self.repo_cfg = os.path.join(self.repo, ".ticket-rounds", "config.json")
+
+    def validate(self):
+        with helpers.quiet() as (out, _):
+            code = settings.main(["--repo", self.repo, "--user-config", self.user, "validate"])
+        return code, out.getvalue()
+
+    def test_repo_layer_with_system1_is_rejected(self):
+        write_json(self.repo_cfg, {"tracker": {"adapter": "fake"}, "system1": {"decisions": {"prioritize": "off"}}})
+        code, out = self.validate()
+        self.assertEqual(code, 1)
+        self.assertIn("$.system1: only allowed in the developer layer; remove it from .ticket-rounds/config.json",
+                      out)
+        self.assertNotIn("$.notify", out)
+
+    def test_repo_layer_with_notify_is_rejected(self):
+        write_json(self.repo_cfg, {"tracker": {"adapter": "fake"}, "notify": {}})
+        code, out = self.validate()
+        self.assertEqual(code, 1)
+        self.assertIn("$.notify: only allowed in the developer layer; remove it from .ticket-rounds/config.json",
+                      out)
+
+    def test_developer_layer_with_both_is_valid(self):
+        write_json(self.repo_cfg, {"tracker": {"adapter": "fake"}})
+        write_json(self.user, {"notify": {"adapter": "command", "command": "notify-send"},
+                               "system1": {"provider": "command", "command": "s1",
+                                           "decisions": {"prioritize": "shadow"}}})
+        self.assertEqual(settings.layer_problems(self.repo, self.user), [])
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        cfg = settings.load(self.repo, self.user)
+        self.assertEqual((cfg["notify"]["command"], cfg["system1"]["command"]), ("notify-send", "s1"))
+
+    def test_merge_ignores_the_repo_layer_values(self):
+        write_json(self.repo_cfg, {"tracker": {"adapter": "fake"},
+                                   "notify": {"adapter": "command", "command": "repo-notify",
+                                              "webhook_env": "REPO_HOOK"},
+                                   "system1": {"provider": "command", "command": "repo-s1",
+                                               "api_key_env": "REPO_KEY", "decisions": {"prioritize": "primary"}}})
+        defaults = settings.load(helpers.tempdir(self), "/nonexistent/config.json")
+        cfg = settings.load(self.repo, "/nonexistent/config.json")
+        self.assertEqual(cfg["tracker"]["adapter"], "fake", "the rest of the repo layer still applies")
+        self.assertEqual(cfg["notify"], defaults["notify"])
+        self.assertEqual(cfg["system1"], defaults["system1"])
+        write_json(self.user, {"notify": {"adapter": "push"}})
+        cfg = settings.load(self.repo, self.user)
+        self.assertEqual(cfg["notify"], dict(defaults["notify"], adapter="push"))
+
+
 class ValidateTest(unittest.TestCase):
     def cfg(self, **over):
         base = settings.load(helpers.tempdir(self), "/nonexistent/config.json")

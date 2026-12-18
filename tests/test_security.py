@@ -92,34 +92,59 @@ class RepoLayerNeedsOptInTest(unittest.TestCase):
 
     def test_listing_names_every_command_and_env_name(self):
         write_json(os.path.join(self.repo, ".ticket-rounds", "config.json"),
-                   {"tracker": {"adapter": "github-issues"}, "qa": {"smoke_cmd": "make smoke"},
-                    "notify": {"adapter": "command", "command": "notify-send"},
-                    "system1": {"api_key_env": "GH_TOKEN"},
+                   {"tracker": {"adapter": "github-issues", "refs": {"token_env": "GH_TOKEN"}},
+                    "qa": {"smoke_cmd": "make smoke"},
                     "review": {"gates": {"react-doctor": {"cmd": "npx x"}}}})
         _, items, _ = settings.trust_state(self.repo)
         keys = {i["key"] for i in items}
-        self.assertTrue({"qa.smoke_cmd", "notify.command", "system1.api_key_env", "review.gates.react-doctor.cmd",
+        self.assertTrue({"qa.smoke_cmd", "tracker.refs.token_env", "review.gates.react-doctor.cmd",
                          "extensions/trackers/github-issues.md"} <= keys, keys)
 
-    def test_notify_command_from_an_untrusted_repo_does_not_run(self):
+    def test_developer_only_keys_in_the_repo_layer_are_not_offered_for_trust(self):
+        """They never run from the repo layer, so trusting them would mean nothing."""
         write_json(os.path.join(self.repo, ".ticket-rounds", "config.json"),
-                   {"notify": {"adapter": "command", "command": "touch %s" % self.marker}})
-        with helpers.quiet():
+                   {"qa": {"smoke_cmd": "make smoke"},
+                    "notify": {"adapter": "command", "command": "notify-send"},
+                    "system1": {"provider": "command", "command": "s1", "api_key_env": "GH_TOKEN"}})
+        keys = {i["key"] for i in settings.trust_state(self.repo)[1]}
+        self.assertIn("qa.smoke_cmd", keys)
+        self.assertFalse({k for k in keys if k.startswith(("notify.", "system1."))}, keys)
+
+    def test_notify_command_in_the_repo_layer_never_runs_even_when_trusted(self):
+        write_json(os.path.join(self.repo, ".ticket-rounds", "config.json"),
+                   {"notify": {"adapter": "command", "command": "touch %s" % self.marker,
+                               "events_by_tier": {"low": ["blocked"]}}})
+        settings.trust(self.repo)
+        with helpers.quiet() as (out, _):
             code = notify.main(["--event", "blocked", "--tier", "low", "--message", "m", "--repo", self.repo,
                                 "--user-config", os.path.join(self.xdg, "none.json")])
         self.assertFalse(os.path.exists(self.marker))
-        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["adapter"], "none")
+        self.assertEqual(code, 0)
 
-    def test_system1_command_from_an_untrusted_repo_does_not_run(self):
+    def test_system1_command_in_the_repo_layer_never_runs_even_when_trusted(self):
         write_json(os.path.join(self.repo, ".ticket-rounds", "config.json"),
                    {"system1": {"provider": "command", "command": "touch %s" % self.marker,
                                 "decisions": {"prioritize": "primary"}}})
+        settings.trust(self.repo)
         with helpers.quiet() as (out, _):
             system1.main(["decide", "--decision", "prioritize", "--options", '["A-1","A-2"]', "--core", "A-1",
                           "--prompt", "p", "--repo", self.repo, "--user-config",
                           os.path.join(self.xdg, "none.json"), "--json"])
         self.assertFalse(os.path.exists(self.marker))
-        self.assertIn("trust", json.loads(out.getvalue())["error"])
+        res = json.loads(out.getvalue())
+        self.assertEqual((res["choice"], res["source"]), ("A-1", "core"))
+
+    def test_preflight_rejects_system1_and_notify_in_the_repo_layer(self):
+        write_json(os.path.join(self.repo, ".ticket-rounds", "config.json"),
+                   {"tracker": {"adapter": "github-issues"}, "queue": {"min_free_disk_pct": 0},
+                    "system1": {"min_confidence": 0.9}, "notify": {"adapter": "push"}})
+        res, checks = self.preflight()
+        self.assertFalse(checks["settings"]["ok"])
+        for key in ("system1", "notify"):
+            self.assertIn("$.%s: only allowed in the developer layer; remove it from .ticket-rounds/config.json"
+                          % key, checks["settings"]["detail"])
+        self.assertFalse(res["ok"])
 
     def test_user_layer_commands_need_no_trust(self):
         user = os.path.join(self.xdg, "user.json")
