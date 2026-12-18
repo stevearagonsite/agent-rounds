@@ -43,6 +43,8 @@ APM dejó las skills, por ejemplo `.claude/skills`):
    `{"tracker": {"adapter": "<nombre>"}}`. Los estados, las ramas y los
    topes tienen defaults
    ([config.md](packages/ticket-rounds/references/config.md)).
+   `notify` y `system1` van solo en tu config personal
+   (`~/.config/ticket-rounds/config.json`), nunca en la del repo.
 4. Corré `python3 <skills>/ticket-rounds/scripts/preflight.py`. La primera
    vez instala el schema de OpenSpec en `openspec/`.
 5. Si el repo trae comandos o un adaptador propio, preflight falla en

@@ -16,4 +16,7 @@ Adapters (`notify.adapter`):
 | `webhook` | JSON POST to the URL held in the env var named by `notify.webhook_env` |
 | `command` | runs `notify.command` with `sh`; message on stdin, `TR_EVENT`, `TR_KEY`, `TR_TIER` in the environment |
 
-The webhook URL and any token are environment values, never settings.
+`notify` is set in the developer layer only
+(`~/.config/ticket-rounds/config.json`); in the repo layer it is ignored and
+preflight fails ([config.md](config.md)). The webhook URL and any token are
+environment values, never settings.

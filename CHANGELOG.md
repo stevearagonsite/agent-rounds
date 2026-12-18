@@ -9,6 +9,7 @@ Los tres declaran los mismos targets de APM; desde 0.2.0 incluyen `pi`.
 
 **Seguridad**
 - Un repo clonado no corre nada en tu máquina hasta que lo aprobás. Eso incluye sus comandos, los nombres de variables de entorno que elige y sus adaptadores de tracker. Lo aprobás vos, en una terminal, con `settings.py trust`; si un pull los cambia, hay que aprobar otra vez. Aprobar un repo implica correr su código, también sus tests.
+- `system1` y `notify` se configuran solo en tu capa personal (`~/.config/ticket-rounds/config.json`). En `.ticket-rounds/config.json` del repo no se toman: `validate` y preflight fallan. Un repo clonado no puede elegir qué comando te notifica ni a qué proveedor van tus datos.
 - La bitácora, los logs, los stamps y el texto de los tickets nunca entran en un commit: preflight los agrega a `.git/info/exclude`.
 - El estado no se escribe a través de symlinks que traiga el repo.
 - Los adaptadores pasan los tokens por stdin (`curl -K -`): no quedan visibles en `ps` ni en URLs.

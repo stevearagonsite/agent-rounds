@@ -8,23 +8,27 @@ JSON, validated by [config.schema.json](config.schema.json) in preflight.
 2. Repo — `.ticket-rounds/config.json` (committed; shared by the team).
 3. Developer — `$XDG_CONFIG_HOME/ticket-rounds/config.json`, default
    `~/.config/ticket-rounds/config.json` (personal: slots, models,
-   notifications).
+   notifications). The only layer for `system1` and `notify`: they run
+   commands and choose where data goes, so a clone never sets them. In the
+   repo layer the merge ignores them and `validate` and preflight fail
+   (`$.notify: only allowed in the developer layer`).
 
 Deep merge, most specific wins: objects merge key by key, arrays and
 scalars are replaced. `python3 <skills>/ticket-rounds/scripts/settings.py show --layers` lists the
 files in use; `show` prints the result; `validate` checks it.
 
-Commands in settings (`qa.smoke_cmd`, `notify.command`, `system1.command`,
-`review.gates.*.cmd`) run with `sh` in the repo. The repo layer comes with a
-clone, so what it brings runs only after the developer trusts it: every
-command, every `*_env` name (it decides which secret goes where) and every
-tracker adapter under `<extensions_dir>/trackers/`. The developer reads them
-with `python3 <skills>/ticket-rounds/scripts/settings.py trust --show` and
-accepts them at a terminal with the same command without `--show`; an
-agent never runs `trust`, even when preflight asks for it. Until then preflight fails (`repo-trust`) and `notify.py` and
-`system1.py` refuse them. A pull that changes any of them needs trust again.
-Commands in the developer layer need no trust. Trusting a repo means
-running its code, its tests included (`qa.smoke_cmd`, `review.gates.*.cmd`).
+Commands in settings (`qa.smoke_cmd`, `review.gates.*.cmd`, and in the
+developer layer `notify.command` and `system1.command`) run with `sh` in the
+repo. The repo layer comes with a clone, so what it brings runs only after
+the developer trusts it: every command, every `*_env` name (it decides which
+secret goes where) and every tracker adapter under
+`<extensions_dir>/trackers/`. The developer reads them with
+`python3 <skills>/ticket-rounds/scripts/settings.py trust --show` and accepts
+them at a terminal with the same command without `--show`; an agent never
+runs `trust`, even when preflight asks for it. Until then preflight fails
+(`repo-trust`). A pull that changes any of them needs trust again. Commands
+in the developer layer need no trust. Trusting a repo means running its
+code, its tests included (`qa.smoke_cmd`, `review.gates.*.cmd`).
 
 **Never** put keys, tokens, hosts, URLs or absolute paths in any layer. The
 lint rejects them. Secrets are referenced by environment variable name
@@ -59,8 +63,8 @@ lint rejects them. Secrets are referenced by environment variable name
 | `approval.<tier>` | `owner`, `human`, `owner+human`: a person always approves and merges; the agent never does |
 | `owners.<area>` | `paths` (repo-relative globs) and `handles` |
 | `models.<role>` / `efforts.<role>` | per role (`implementer`, `planner`, `hunter`, `voter`); `null` model = harness default |
-| `system1` | see [system1/contract.md](system1/contract.md) |
-| `notify` | see [notify.md](notify.md) |
+| `system1` | developer layer only; see [system1/contract.md](system1/contract.md) |
+| `notify` | developer layer only; see [notify.md](notify.md) |
 | `qa.smoke_cmd` | command run before review and recorded in the stamp |
 | `qa.evidence.adapter` | `none`, `tracker-attachment`, `pr-comment`, `command` |
 | `extensions_dir` | repo-relative folder with project rules ([extensions.md](extensions.md)) |

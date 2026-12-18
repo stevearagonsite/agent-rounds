@@ -172,6 +172,7 @@
       "additionalProperties": { "$ref": "#/$defs/effort" }
     },
     "system1": {
+      "description": "Developer layer only: ignored in the repo layer, where validate and preflight reject it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["provider", "decisions"],
@@ -195,6 +196,7 @@
       }
     },
     "notify": {
+      "description": "Developer layer only: ignored in the repo layer, where validate and preflight reject it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["adapter", "events_by_tier"],

@@ -36,6 +36,9 @@ anything else.
 
 ## Settings
 
+In the developer layer only (`~/.config/ticket-rounds/config.json`); in the
+repo layer `system1` is ignored and preflight fails ([../config.md](../config.md)).
+
 ```json
 "system1": {
   "provider": "jev-openrouter",
