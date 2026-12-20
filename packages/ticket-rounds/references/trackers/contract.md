@@ -55,7 +55,7 @@ The core thinks in stages: `ready` < `in_progress` < `in_review` < `done`,
 plus `blocked`. `tracker.states` maps each stage to the tracker's own name
 (`ready` is a list). States of the tracker's workflow that are not in the
 map go in `tracker.states.aliases` with the stage they belong to, for
-example `{"En revisión QA": "in_review", "Released": "done"}`.
+example `{"QA review": "in_review", "Released": "done"}`.
 
 Before every `set_state`, ask the core whether it is a move forward:
 

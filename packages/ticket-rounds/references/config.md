@@ -42,7 +42,7 @@ lint rejects them. Secrets are referenced by environment variable name
 | `tracker.key_pattern` | regex a ticket key must match |
 | `tracker.branch_pattern` | branch name with `{key}` (required), `{lane}`, `{slug}` |
 | `tracker.states` | tracker state names: `ready` (list), `in_progress`, `in_review`, `done`, `blocked` (`null` when the tracker has none) |
-| `tracker.states.aliases` | other states of the tracker's workflow and the stage each belongs to (`{"En revisión QA": "in_review"}`) |
+| `tracker.states.aliases` | other states of the tracker's workflow and the stage each belongs to (`{"QA review": "in_review"}`) |
 | `tracker.labels` | label names the core adds (`needs_human`, `spec_change`, `blocked` when there is no blocked state) |
 | `tracker.refs` | adapter-specific ids (team, project, board, list ids) |
 | `spec.provider` | always `openspec` |

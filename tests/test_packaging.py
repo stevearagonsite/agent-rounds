@@ -72,7 +72,7 @@ class ManifestTest(unittest.TestCase):
         for pkg in PACKAGES:
             self.assertIn("## %s %s" % (pkg, VERSION), changelog)
             self.assertIn("%s_v%s" % (pkg, VERSION), readme)
-        self.assertIn("<paquete>_v<versión>", readme)
+        self.assertIn("<package>_v<version>", readme)
 
     def test_skill_frontmatter(self):
         for pkg in PACKAGES:

@@ -1,83 +1,82 @@
 # agent-rounds
 
-Paquetes APM personales, independientes del harness agéntico:
+Personal APM packages, independent of the agentic harness:
 
-| paquete | qué hace |
-|---------|----------|
-| [`packages/ticket-rounds`](packages/ticket-rounds/SKILL.md) | cola de tickets: el dev elige, subagentes resuelven en slots paralelos, la revisión converge antes de que mire un humano, notifica por tier de riesgo y cierra el ticket tras el merge |
-| [`packages/pr-review`](packages/pr-review/SKILL.md) | revisión local por rondas pinneadas a un rango: hunters, gates, panel de 3 votantes, caps por severidad, tope de rondas, `tally.py` |
-| [`packages/spec-plan`](packages/spec-plan/SKILL.md) | schema de OpenSpec: specs de comportamiento en el repo, plan y seguimiento en el tracker; `spec_check.py` |
+| package | what it does |
+|---------|--------------|
+| [`packages/ticket-rounds`](packages/ticket-rounds/SKILL.md) | ticket queue: the dev picks, subagents solve in parallel slots, review converges before a human looks, notifies by risk tier and closes the ticket after the merge |
+| [`packages/pr-review`](packages/pr-review/SKILL.md) | local review in rounds pinned to a range: hunters, gates, 3-voter panel, caps by severity, round cap, `tally.py` |
+| [`packages/spec-plan`](packages/spec-plan/SKILL.md) | OpenSpec schema: behavior specs in the repo, plan and progress in the tracker; `spec_check.py` |
 
-`ticket-rounds` usa los otros dos: instalarlo los trae. Requiere OpenSpec CLI >= 2.1.
+`ticket-rounds` uses the other two: installing it brings them. Requires OpenSpec CLI >= 2.1.
 
-## Instalar
+## Install
 
-Cada paquete se publica con un tag `<paquete>_v<versión>` (por ejemplo
-`ticket-rounds_v0.2.1`, `pr-review_v0.2.1`, `spec-plan_v0.2.1`). Los tres
-salen juntos y con la misma versión; el
-[CHANGELOG](CHANGELOG.md) dice qué cambió en cada uno.
-
-```sh
-apm install stevearagonsite/agent-rounds/packages/ticket-rounds#ticket-rounds_v0.2.1   # trae pr-review y spec-plan
-apm install stevearagonsite/agent-rounds/packages/pr-review#pr-review_v0.2.1           # solo la revisión
-```
-
-Desde un checkout local (desarrollo):
+Each package is released with a tag `<package>_v<version>` (for example
+`ticket-rounds_v0.2.1`, `pr-review_v0.2.1`, `spec-plan_v0.2.1`). The three
+ship together with the same version; the
+[CHANGELOG](CHANGELOG.md) says what changed in each one.
 
 ```sh
-apm install <ruta>/packages/ticket-rounds --target claude,codex,copilot
+apm install stevearagonsite/agent-rounds/packages/ticket-rounds#ticket-rounds_v0.2.1   # brings pr-review and spec-plan
+apm install stevearagonsite/agent-rounds/packages/pr-review#pr-review_v0.2.1           # review only
 ```
 
-## Primer uso
+From a local checkout (development):
 
-En la raíz del repo donde vas a trabajar (`<skills>` es la carpeta donde
-APM dejó las skills, por ejemplo `.claude/skills`):
+```sh
+apm install <path>/packages/ticket-rounds --target claude,codex,copilot
+```
 
-1. Instalá `ticket-rounds` (ver arriba). Necesitás OpenSpec: o está en el
-   `PATH`, o exportás `OPENSPEC_BIN="npx -y @fission-ai/openspec@2.4.1"`
-   en cada sesión.
-2. Tracker: si es Linear, Jira, GitHub Issues o Trello, usá su adaptador.
-   Si no, copiá `<skills>/ticket-rounds/references/trackers/_template.md` a
-   `.ticket-rounds/extensions/trackers/<nombre>.md` y completalo.
-3. Escribí la config mínima en `.ticket-rounds/config.json`:
-   `{"tracker": {"adapter": "<nombre>"}}`. Los estados, las ramas y los
-   topes tienen defaults
+## First run
+
+At the root of the repo you will work in (`<skills>` is the folder where
+APM put the skills, for example `.claude/skills`):
+
+1. Install `ticket-rounds` (see above). You need OpenSpec: either it is on
+   the `PATH`, or you export `OPENSPEC_BIN="npx -y @fission-ai/openspec@2.4.1"`
+   in every session.
+2. Tracker: if it is Linear, Jira, GitHub Issues or Trello, use its adapter.
+   Otherwise copy `<skills>/ticket-rounds/references/trackers/_template.md` to
+   `.ticket-rounds/extensions/trackers/<name>.md` and fill it in.
+3. Write the minimal config in `.ticket-rounds/config.json`:
+   `{"tracker": {"adapter": "<name>"}}`. States, branches and caps have
+   defaults
    ([config.md](packages/ticket-rounds/references/config.md)).
-   `notify` y `system1` van solo en tu config personal
-   (`~/.config/ticket-rounds/config.json`), nunca en la del repo.
-4. Corré `python3 <skills>/ticket-rounds/scripts/preflight.py`. La primera
-   vez instala el schema de OpenSpec en `openspec/`.
-5. Si el repo trae comandos o un adaptador propio, preflight falla en
-   `repo-trust`. Leé lo que lista
-   `python3 <skills>/ticket-rounds/scripts/settings.py trust --show` y,
-   en tu terminal, aprobalo con `settings.py trust` (sin `--show`).
-   Aprobar es aceptar que ese código corra en tu máquina.
-6. Hacé commit de `.ticket-rounds/config.json`, `.ticket-rounds/extensions/`
-   y `openspec/` en la rama base. Los worktrees salen de `origin/<base>`:
-   sin ese commit no ven la config.
-7. Pedile al agente que trabaje la cola. Empieza con
-   `python3 <skills>/ticket-rounds/scripts/journal.py resume`, te muestra
-   tus tickets listos y espera a que elijas. Después sigue
-   [workflow.md](packages/ticket-rounds/references/workflow.md) hasta el PR.
-   Lo aprobás y mergeás vos; después el agente cierra el ticket.
+   `notify` and `system1` go only in your personal config
+   (`~/.config/ticket-rounds/config.json`), never in the repo's.
+4. Run `python3 <skills>/ticket-rounds/scripts/preflight.py`. The first
+   time it installs the OpenSpec schema in `openspec/`.
+5. If the repo brings its own commands or adapter, preflight fails at
+   `repo-trust`. Read what
+   `python3 <skills>/ticket-rounds/scripts/settings.py trust --show` lists and,
+   in your terminal, approve it with `settings.py trust` (without `--show`).
+   Approving means accepting that this code runs on your machine.
+6. Commit `.ticket-rounds/config.json`, `.ticket-rounds/extensions/`
+   and `openspec/` on the base branch. Worktrees start from `origin/<base>`:
+   without that commit they do not see the config.
+7. Ask the agent to work the queue. It starts with
+   `python3 <skills>/ticket-rounds/scripts/journal.py resume`, shows you
+   your ready tickets and waits for you to choose. Then it follows
+   [workflow.md](packages/ticket-rounds/references/workflow.md) up to the PR.
+   You approve and merge it; then the agent closes the ticket.
 
-Un ticket chico de punta a punta son unos 70 comandos del agente. La
-mayoría (los del tracker, el journal y tally) son cortos y no necesitan
-que intervengas.
+A small ticket end to end takes about 70 agent commands. Most of them
+(tracker, journal and tally) are short and need no input from you.
 
-## Configurar
+## Configure
 
-Capas: defaults del paquete < `.ticket-rounds/config.json` del repo <
-`~/.config/ticket-rounds/config.json` del dev. Ver
-[config.md](packages/ticket-rounds/references/config.md). Nada de claves,
-hosts ni rutas absolutas: los secretos van por nombre de variable de entorno.
+Layers: package defaults < the repo's `.ticket-rounds/config.json` <
+the dev's `~/.config/ticket-rounds/config.json`. See
+[config.md](packages/ticket-rounds/references/config.md). No keys,
+hosts or absolute paths: secrets go by environment variable name.
 
 ## Tests
 
 ```sh
 python3 -m unittest discover -s tests
-OPENSPEC_BIN=$(command -v openspec) python3 -m unittest discover -s tests   # + integración con OpenSpec real
+OPENSPEC_BIN=$(command -v openspec) python3 -m unittest discover -s tests   # + integration with real OpenSpec
 ```
 
-Requiere Python 3.9 o posterior (solo stdlib; probado de 3.9 a 3.15) y `git`. En Windows,
-`python3` suele ser `py -3`; los comandos que un ajuste define corren con `sh` (Git Bash).
+Requires Python 3.9 or later (stdlib only; tested from 3.9 to 3.15) and `git`. On Windows,
+`python3` is usually `py -3`; commands defined by a setting run with `sh` (Git Bash).

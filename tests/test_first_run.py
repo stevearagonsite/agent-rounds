@@ -106,7 +106,7 @@ class DocsTest(unittest.TestCase):
     def test_readme_has_a_first_run_path(self):
         with open(os.path.join(helpers.ROOT, "README.md"), encoding="utf-8") as fh:
             text = fh.read()
-        section = text.split("## Primer uso", 1)[1].split("\n## ", 1)[0]
+        section = text.split("## First run", 1)[1].split("\n## ", 1)[0]
         for must in ("preflight.py", "settings.py trust", "extensions/trackers", "commit", "OPENSPEC_BIN",
                      "journal.py resume"):
             self.assertIn(must, section)

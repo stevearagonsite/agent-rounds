@@ -35,7 +35,7 @@ rule applies (read it again before dispatch; the first to move it takes it).
 
 Issues are only open or closed, so states are labels:
 `tracker.states` names map to labels `status:<name>` (lowercase, spaces
-as `-`, for example `status:en-revisión-qa`), except `done`, which closes the
+as `-`, for example `status:qa-review`), except `done`, which closes the
 issue. Create the status labels once (`gh label create "status:<name>"`)
 before the queue starts; `gh issue edit --add-label` fails on a label that
 does not exist. A ready state may be "open with no status label"; list

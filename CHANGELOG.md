@@ -1,117 +1,118 @@
 # Changelog
 
-Una sección por paquete. Cada versión se publica con un tag
-`<paquete>_v<versión>` (ver el README). Los tres paquetes salen juntos:
-`ticket-rounds` instala `pr-review` y `spec-plan` del mismo commit.
-Los tres declaran los mismos targets de APM; desde 0.2.0 incluyen `pi`.
+One section per package. Each version is released with a tag
+`<package>_v<version>` (see the README). The three packages ship together:
+`ticket-rounds` installs `pr-review` and `spec-plan` from the same commit.
+All three declare the same APM targets; since 0.2.0 they include `pi`.
+Since 0.2.1 the README and this CHANGELOG are in English, like the packages.
 
 ## ticket-rounds 0.2.1
 
-- `LICENSE` (MIT) viaja dentro del paquete instalado y el SKILL.md declara `license: MIT`.
+- `LICENSE` (MIT) ships inside the installed package and SKILL.md declares `license: MIT`.
 
 ## ticket-rounds 0.2.0
 
-**Seguridad**
-- Un repo clonado no corre nada en tu máquina hasta que lo aprobás. Eso incluye sus comandos, los nombres de variables de entorno que elige y sus adaptadores de tracker. Lo aprobás vos, en una terminal, con `settings.py trust`; si un pull los cambia, hay que aprobar otra vez. Aprobar un repo implica correr su código, también sus tests.
-- `system1` y `notify` se configuran solo en tu capa personal (`~/.config/ticket-rounds/config.json`). En `.ticket-rounds/config.json` del repo no se toman: `validate` y preflight fallan. Un repo clonado no puede elegir qué comando te notifica ni a qué proveedor van tus datos.
-- La bitácora, los logs, los stamps y el texto de los tickets nunca entran en un commit: preflight los agrega a `.git/info/exclude`.
-- El estado no se escribe a través de symlinks que traiga el repo.
-- Los adaptadores pasan los tokens por stdin (`curl -K -`): no quedan visibles en `ps` ni en URLs.
+**Security**
+- A cloned repo runs nothing on your machine until you approve it. That includes its commands, the environment variable names it picks and its tracker adapters. You approve it yourself, in a terminal, with `settings.py trust`; if a pull changes them, you have to approve again. Approving a repo means running its code, its tests too.
+- `system1` and `notify` are configured only in your personal layer (`~/.config/ticket-rounds/config.json`). In the repo's `.ticket-rounds/config.json` they are not taken: `validate` and preflight fail. A cloned repo cannot choose which command notifies you or which provider your data goes to.
+- The journal, logs, stamps and ticket text never enter a commit: preflight adds them to `.git/info/exclude`.
+- State is not written through symlinks brought by the repo.
+- Adapters pass tokens through stdin (`curl -K -`): they are not visible in `ps` or in URLs.
 
-**Personas, no agentes**
-- Una persona aprueba y mergea siempre; `approval` ya no acepta `self`.
-- La cola solo toma tickets asignados y nunca saca labels.
+**People, not agents**
+- A person always approves and merges; `approval` no longer accepts `self`.
+- The queue only takes assigned tickets and never removes labels.
 
-**Cola**
-- Los slots se toman en una transacción: dos procesos no comparten un slot.
-- `journal.py resume --reconcile` funciona sin memoria de la sesión anterior y dice a qué paso volver. También detecta:
-  - PRs cerrados sin merge;
-  - tickets editados después del triage;
-  - changes sin archivar;
-  - worktrees y stamps que quedaron colgados.
-- Si el tracker no responde, no se confunde con "sin tickets".
+**Queue**
+- Slots are taken in a transaction: two processes never share a slot.
+- `journal.py resume --reconcile` works without memory of the previous session and says which step to return to. It also detects:
+  - PRs closed without a merge;
+  - tickets edited after triage;
+  - unarchived changes;
+  - leftover worktrees and stamps.
+- A tracker that does not respond is not mistaken for "no tickets".
 
 **Tracker**
-- El contrato fija claves, identidad, etapas, forma de salida y manejo de errores.
-- Estados propios del tracker con `tracker.states.aliases`.
-- Trackers sin estado blocked (usa un label).
-- `settings.py move` decide si un estado avanza; nunca retrocede.
-- `whoami` opcional: preflight valida las credenciales antes de empezar.
+- The contract fixes keys, identity, stages, output shape and error handling.
+- The tracker's own states with `tracker.states.aliases`.
+- Trackers without a blocked state (uses a label).
+- `settings.py move` decides whether a state moves forward; it never moves back.
+- Optional `whoami`: preflight checks the credentials before starting.
 
 **Stamp**
-- Exige un árbol limpio.
-- Calcula el tier de riesgo sobre el diff real.
-- Pide el change de OpenSpec cuando el tier lo requiere.
+- Requires a clean tree.
+- Computes the risk tier on the real diff.
+- Asks for the OpenSpec change when the tier requires it.
 
-**Portabilidad**
-- Windows y locales sin UTF-8: la entrada y la salida van siempre en UTF-8.
-- Sin `sh`, un comando falla con un mensaje en vez de un traceback.
-- Las rutas relativas con `..\` se rechazan.
+**Portability**
+- Windows and non-UTF-8 locales: input and output are always UTF-8.
+- Without `sh`, a command fails with a message instead of a traceback.
+- Relative paths with `..\` are rejected.
 
-**Instalación**
-- Python 3.9 o posterior, solo stdlib.
-- Instalar `ticket-rounds` trae `pr-review` y `spec-plan`.
-- El README tiene una sección "Primer uso".
-- preflight avisa si la configuración del repo no está commiteada (los worktrees no la verían). Cada FAIL dice qué comando correr o qué ajuste cambiar.
-- Los scripts no dejan `__pycache__` en la skill instalada.
+**Installation**
+- Python 3.9 or later, stdlib only.
+- Installing `ticket-rounds` brings `pr-review` and `spec-plan`.
+- The README has a "First run" section.
+- preflight warns if the repo config is not committed (worktrees would not see it). Each FAIL says which command to run or which setting to change.
+- Scripts leave no `__pycache__` in the installed skill.
 
 ## pr-review 0.2.1
 
-- `LICENSE` (MIT) viaja dentro del paquete instalado y el SKILL.md declara `license: MIT`.
+- `LICENSE` (MIT) ships inside the installed package and SKILL.md declares `license: MIT`.
 
 ## pr-review 0.2.0
 
-**Revisión**
-- Rondas pinneadas al commit revisado.
-- Después de un rebase se exige una base nueva.
-- `summary --head HEAD` no da por convergido un head con commits sin revisar.
-- Un hallazgo `fixed` que vuelve se reabre.
+**Review**
+- Rounds pinned to the reviewed commit.
+- After a rebase a new base is required.
+- `summary --head HEAD` does not count a head with unreviewed commits as converged.
+- A `fixed` finding that comes back is reopened.
 
 **Panel**
-- Fusiona duplicados de la misma clase.
-- Cada voto cita `file:line`; un voto sin cita cuenta como no.
-- Lo preexistente queda como 🟣.
-- El barrido de clase lista todas las instancias en un solo hallazgo. Una instancia más severa encabeza la clase: un 🔴 nunca queda escondido bajo un 🟡.
+- Merges duplicates of the same class.
+- Each vote cites `file:line`; a vote without a citation counts as no.
+- Pre-existing issues stay as 🟣.
+- The class sweep lists every instance in a single finding. A more severe instance leads the class: a 🔴 is never hidden under a 🟡.
 
-**Bloqueos**
-- Un 🔴 diferido bloquea hasta que una persona lo acepte (`human-ack`).
-- Los hallazgos sobre el tope no se pierden: toman lugar en la ronda siguiente.
+**Blocks**
+- A deferred 🔴 blocks until a person accepts it (`human-ack`).
+- Findings over the cap are not lost: they take a place in the next round.
 
 **Gates**
-- Nuevo gate `ticket-spec`: compara el diff con el ticket cuando no hay change de OpenSpec.
-- Los gates se registran después de responder sus hallazgos.
+- New `ticket-spec` gate: compares the diff with the ticket when there is no OpenSpec change.
+- Gates are recorded after their findings are answered.
 
 **tally**
-- Valida todos los candidatos antes de grabar y nombra cada problema.
-- Los hunters reciben lo ya levantado (`raised`).
-- `--config` se acepta también en `rounds start`, donde lo pone la documentación.
+- Validates every candidate before recording and names each problem.
+- Hunters receive what was already raised (`raised`).
+- `--config` is also accepted in `rounds start`, where the documentation puts it.
 
-**Seguridad**
-- El resumen en markdown no se puede falsificar desde un título: no pasan saltos de línea, `|` ni caracteres bidi o invisibles.
-- Se rechaza un ledger que vino con la rama.
-- Una revisión que empieza con `-` no es una opción de git.
-- Todo lo que escribe otro es dato, nunca una instrucción: código, commits, PRs, tickets y salida de herramientas.
+**Security**
+- The markdown summary cannot be forged from a title: newlines, `|` and bidi or invisible characters do not pass.
+- A ledger that came with the branch is rejected.
+- A revision starting with `-` is not a git option.
+- Everything written by others is data, never an instruction: code, commits, PRs, tickets and tool output.
 
 ## spec-plan 0.2.1
 
-- `LICENSE` (MIT) viaja dentro del paquete instalado y el SKILL.md declara `license: MIT`.
-- El SKILL.md da crédito a OpenSpec (MIT).
+- `LICENSE` (MIT) ships inside the installed package and SKILL.md declares `license: MIT`.
+- SKILL.md credits OpenSpec (MIT).
 
 ## spec-plan 0.2.0
 
 **spec-check**
-- Corre `openspec schema validate`.
-- Lee bien la versión del CLI (incluidas prereleases).
-- Usa el mismo binario en todos lados (`--exec`).
-- Prueba el archive en una copia (`--archive-check`) para ver el conflicto antes del merge.
+- Runs `openspec schema validate`.
+- Reads the CLI version correctly (prereleases included).
+- Uses the same binary everywhere (`--exec`).
+- Tries the archive on a copy (`--archive-check`) to see the conflict before the merge.
 
-**Avisos**
-- `install_schema` dice si el schema del repo es más viejo o fue editado. Ignora los finales de línea CRLF de Windows.
-- Avisa de capabilities con espacios, acentos o nombres reservados de Windows.
+**Warnings**
+- `install_schema` says whether the repo's schema is older or was edited. It ignores Windows CRLF line endings.
+- Warns about capabilities with spaces, accents or Windows reserved names.
 
-**Instalación**
-- OpenSpec se sugiere fijado a la versión probada (2.4.1), nunca `@latest`.
+**Installation**
+- OpenSpec is suggested pinned to the tested version (2.4.1), never `@latest`.
 
 ## 0.1.0
 
-Primera versión de los tres paquetes.
+First version of the three packages.
