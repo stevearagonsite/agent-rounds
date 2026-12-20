@@ -11,7 +11,7 @@ import helpers
 import yaml_lite
 
 PACKAGES = ("ticket-rounds", "pr-review", "spec-plan")
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 STABLE_TARGETS = {"claude", "copilot", "codex", "cursor", "gemini", "opencode", "windsurf", "kiro", "antigravity",
                   "grok-build", "grok-bot", "hermes", "pi", "agent-skills"}
 ADAPTER_FILES = re.compile(r"references/(trackers/(linear|jira|github-issues|trello)|system1/[a-z-]+)\.md$")

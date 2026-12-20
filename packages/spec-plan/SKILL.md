@@ -1,6 +1,7 @@
 ---
 name: spec-plan
 description: OpenSpec schema "spec-plan" — behavior specs live in the repo, the plan and its progress live in the ticket tracker. Use when opening, writing, validating or archiving an OpenSpec change, when a repo needs the spec-plan schema installed, or when running spec-check before a ticket queue.
+license: MIT
 ---
 
 # spec-plan
@@ -16,6 +17,10 @@ live on the ticket.
 
 Requires the OpenSpec CLI, version 2.1 or later. There is no mode without
 specs.
+
+spec-plan is a custom schema for [OpenSpec](https://github.com/Fission-AI/OpenSpec)
+(MIT, Fission AI). It follows OpenSpec's documented schema format and ships
+none of its code.
 
 ## Where to run
 

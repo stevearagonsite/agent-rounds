@@ -13,13 +13,13 @@ Paquetes APM personales, independientes del harness agéntico:
 ## Instalar
 
 Cada paquete se publica con un tag `<paquete>_v<versión>` (por ejemplo
-`ticket-rounds_v0.2.0`, `pr-review_v0.2.0`, `spec-plan_v0.2.0`). Los tres
+`ticket-rounds_v0.2.1`, `pr-review_v0.2.1`, `spec-plan_v0.2.1`). Los tres
 salen juntos y con la misma versión; el
 [CHANGELOG](CHANGELOG.md) dice qué cambió en cada uno.
 
 ```sh
-apm install stevearagonsite/agent-rounds/packages/ticket-rounds#ticket-rounds_v0.2.0   # trae pr-review y spec-plan
-apm install stevearagonsite/agent-rounds/packages/pr-review#pr-review_v0.2.0           # solo la revisión
+apm install stevearagonsite/agent-rounds/packages/ticket-rounds#ticket-rounds_v0.2.1   # trae pr-review y spec-plan
+apm install stevearagonsite/agent-rounds/packages/pr-review#pr-review_v0.2.1           # solo la revisión
 ```
 
 Desde un checkout local (desarrollo):

@@ -1,5 +1,5 @@
 name: spec-plan
-version: 0.2.0
+version: 0.2.1
 description: OpenSpec schema where specs live in the repo and the plan lives in the tracker
 author: stevearagonsite
 license: MIT
@@ -20,6 +20,7 @@ targets:
   - agent-skills
 includes:
   - SKILL.md
+  - LICENSE
   - references/
   - scripts/
   - openspec/

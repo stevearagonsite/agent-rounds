@@ -1,6 +1,7 @@
 ---
 name: pr-review
 description: Local code review that converges before a human looks. Rounds pinned to a commit range that review only the new diff, parallel hunters (bugs, compliance, tests, silent failures, simplification), gates (security limited to diff lines, react-doctor when .tsx changed, spec check when an OpenSpec change exists), a 3-voter panel, 🔴/🟡/🟣 findings with caps, a round cap that forces a rethink, and a response for every finding. Use before opening a pull request, when asked to review a branch or a range, or when a ticket queue needs its review to converge.
+license: MIT
 ---
 
 # pr-review

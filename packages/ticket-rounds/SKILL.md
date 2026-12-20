@@ -1,6 +1,7 @@
 ---
 name: ticket-rounds
 description: Work a queue of tickets end to end. The developer picks tickets; subagents solve them in parallel slots, each in its own worktree; review converges with pr-review before a human looks; the developer is notified by risk tier; the ticket closes after the merge. Requires OpenSpec and the sibling skills pr-review and spec-plan. Use when asked to take, work, run or resume a ticket queue, or to resume an interrupted queue.
+license: MIT
 ---
 
 # ticket-rounds

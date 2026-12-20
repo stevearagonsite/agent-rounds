@@ -1,5 +1,5 @@
 name: ticket-rounds
-version: 0.2.0
+version: 0.2.1
 description: Ticket queue solved in parallel slots, reviewed to convergence, closed after merge
 author: stevearagonsite
 license: MIT
@@ -20,6 +20,7 @@ targets:
   - agent-skills
 includes:
   - SKILL.md
+  - LICENSE
   - references/
   - scripts/
 # The sibling packages of this monorepo. From a checkout the paths resolve on
